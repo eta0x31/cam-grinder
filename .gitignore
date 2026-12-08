@@ -1,0 +1,19 @@
+.DS_Store
+*.tsbuildinfo
+
+# Machine data (created by the app; on the Pi it lives in /opt/cam-grinder/data)
+/config.yaml
+/config.yaml.tmp
+/config-history/
+/update.log
+
+# Written by install.sh into each installed release
+/RELEASE
+
+# Build outputs of the C tools (built on the Pi)
+/tools/steptest/sqgen
+/tools/steptest/sqgen.pio.h
+
+# Board drawing build intermediates
+/docs/src/interface-board/board.svg
+/docs/src/interface-board/wirelist.html

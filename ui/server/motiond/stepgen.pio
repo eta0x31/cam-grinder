@@ -1,0 +1,32 @@
+; Timed pin-state player for step/dir/enable output (Raspberry Pi 5, RP1 PIO).
+; One state machine plays timed pin-state words (see motiond.c).
+;
+; One state machine drives BOTH axes, so a FIFO underrun pauses X and A
+; together and they can never drift apart.
+;
+; Each 32-bit FIFO word:
+;   bits  0..18  levels of GPIO9..GPIO27 (only pins muxed to PIO are driven)
+;   bit  19      progress mark: report back that this word has started
+;   bits 20..31  extra delay in PIO ticks (0..4095)
+; A word holds its pin levels for (delay + 8) ticks on both paths.
+;
+; Progress: Y counts down once per mark; ~Y (= marks passed - 1) is pushed to
+; the RX FIFO without blocking. The host maps it back to a PIO tick and paces
+; generation on PIO time.
+
+.program stepgen
+.wrap_target
+    out pins, 19        ; 1  apply pin levels (autopull refills the OSR here)
+    out x, 1            ; 2  mark flag
+    jmp !x no_mark      ; 3
+    jmp y-- marked      ; 4  count the mark (always continues to `marked`)
+marked:
+    mov isr, ~y         ; 5
+    push noblock        ; 6
+delay:
+    out x, 12           ; 7
+wait_loop:
+    jmp x-- wait_loop   ;    runs delay+1 times
+.wrap
+no_mark:
+    jmp delay [2]       ; 4-6  same cycle count as the marked path

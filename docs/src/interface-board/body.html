@@ -1,0 +1,122 @@
+<div class="wrap">
+<header>
+  <div class="eyebrow">cam-grinder · hardware · interface board · rev B · 2026-12-02</div>
+  <h1>Cam Grinder Interface Board</h1>
+  <p class="lede">Top view of the perfboard HAT with the parts where they are soldered today: pendant on the grey lever terminals (G1–G12), stepper drivers on the green 8-pole terminal (S1–S8), two TXB0104 level shifters in the middle, Raspberry Pi 5 header on the right. Every wire is drawn. None of them cross.</p>
+</header>
+
+<section class="plate">
+  <figure>
+    <div class="scroll">
+%%SVG%%
+    </div>
+    <figcaption>Top view, green terminal at the top. Solid lines run on the top side, dashed lines on the underside (seen through the board, so mirrored when you turn it over). Black dots with a white ring are vias: a short top wire from the header pin to a free hole, then through to the underside. Small coloured dots are solder joints where one wire branches off another. The grid is drawn from the photos; count holes from a fixed reference (module pins, header) before you solder.</figcaption>
+  </figure>
+  <div class="legend" aria-label="Wire colour legend">
+    <span><i style="background:var(--v33)"></i>3V3</span>
+    <span><i style="background:var(--v5)"></i>5V</span>
+    <span><i style="background:var(--gnd)"></i>GND</span>
+    <span><i style="background:var(--motx)"></i>X axis</span>
+    <span><i style="background:var(--mota)"></i>A axis</span>
+    <span><i style="background:var(--enc)"></i>encoder</span>
+    <span><i style="background:var(--sw)"></i>axis select</span>
+    <span><i style="background:var(--mul)"></i>multiplier</span>
+    <span><i style="background:var(--stop)"></i>E-stop</span>
+    <span><i style="background:var(--lamp)"></i>worklight</span>
+    <span><i class="dash"></i>underside</span>
+  </div>
+</section>
+
+<div class="grid2">
+<section>
+  <h2>Wire list</h2>
+  <p class="lede" style="margin-bottom:10px;font-size:14px">In build order. Tick them off as you go; W numbers are only for this list.</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>#</th><th>Signal</th><th>From</th><th>To</th><th>Side</th></tr></thead>
+    <tbody>
+%%WIRES%%
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="notes">
+  <div>
+    <h2>Green terminal (steppers)</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Pos</th><th>Signal</th><th>Driver input</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">S1</td><td>X EN</td><td>X driver EN / ENA+</td></tr>
+        <tr><td class="mono">S2</td><td>X DIR</td><td>X driver DIR / DIR+</td></tr>
+        <tr><td class="mono">S3</td><td>X STEP</td><td>X driver STEP / PUL+</td></tr>
+        <tr><td class="mono">S4</td><td>A STEP</td><td>A driver STEP / PUL+</td></tr>
+        <tr><td class="mono">S5</td><td>A DIR</td><td>A driver DIR / DIR+</td></tr>
+        <tr><td class="mono">S6</td><td>A EN</td><td>A driver EN / ENA+</td></tr>
+        <tr><td class="mono">S7</td><td>GND</td><td>both drivers' logic GND (twin ferrule)</td></tr>
+        <tr><td class="mono">S8</td><td>+5V</td><td>both drivers' logic VCC, if they need it</td></tr>
+      </tbody></table></div>
+  </div>
+  <div>
+    <h2>Grey terminals (pendant)</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Pos</th><th>Net</th><th>Pendant wires</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">G1</td><td>3V3</td><td>encoder +5V wire (runs on 3.3 V) + E-STOP contact 1</td></tr>
+        <tr><td class="mono">G2</td><td>GND</td><td>encoder 0V + selector COM</td></tr>
+        <tr><td class="mono">G3 / G4</td><td>A / B</td><td>encoder A, B (A−, B− not used)</td></tr>
+        <tr><td class="mono">G5 / G6</td><td>X / Y</td><td>axis selector (Z, 4 not used)</td></tr>
+        <tr><td class="mono">G7–G9</td><td>x1, x10, x100</td><td>multiplier</td></tr>
+        <tr><td class="mono">G10 / G11</td><td>LED+ / LED−</td><td>worklight</td></tr>
+        <tr><td class="mono">G12</td><td>E-STOP 2</td><td>E-STOP contact 2 (NC)</td></tr>
+      </tbody></table></div>
+    <p class="lede" style="margin-top:8px;font-size:14px">G1 and G2 take two wires each. Twist them and use a twin ferrule.</p>
+  </div>
+  <div>
+    <h2>Parts to add</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Ref</th><th>Part</th><th>Job</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">R1</td><td>150 Ω</td><td>LED current limit. Bridge it if the pendant LED has its own resistor.</td></tr>
+        <tr><td class="mono">R2</td><td>1 kΩ</td><td>base resistor for Q1</td></tr>
+        <tr><td class="mono">R4</td><td>1 kΩ, standing</td><td>pulls E-STOP_OK to GND when the contact opens</td></tr>
+        <tr><td class="mono">Q1</td><td>BC337 (TO-92)</td><td>switches LED− to GND, up to 500 mA. Legs C-B-E left to right with the flat side facing the bottom edge.</td></tr>
+      </tbody></table></div>
+  </div>
+</section>
+</div>
+
+<div class="grid2">
+<section class="notes">
+  <h2>Before you solder</h2>
+  <div class="note warn">
+    <h3>Check the header orientation</h3>
+    <p>From the photos, pin 1 (3V3) sits at the end next to the green terminal, away from the Pi's USB and Ethernet ports, and the odd pins are the inner row. Confirm with a meter before the first wire: with the HAT on the Pi and the Pi powered, the pad drawn as pin 1 reads 3.3 V and pin 2 reads 5 V against pin 6.</p>
+  </div>
+  <div class="note">
+    <h3>Changes from the first wiring diagram</h3>
+    <ul>
+      <li>E-stop input moved from GPIO21 (pin 40) to <strong>GPIO4 (pin 7)</strong>, which sits right next to U1 OE.</li>
+      <li>A axis moved to <strong>GPIO10 / GPIO9 / GPIO11 (pins 19 / 21 / 23)</strong> so its wires don't cross the X axis wires. SPI must stay off: no <code>dtparam=spi=on</code> in <code>config.txt</code>.</li>
+      <li>x1 is now GPIO19 (pin 35) and x10 is GPIO16 (pin 36). x100 is GPIO26 (pin 37). The worklight is GPIO20 (pin 38).</li>
+      <li>TXB channels: STEP on A3/B3, DIR on A2/B2, EN on A1/B1, on both modules.</li>
+      <li>Worklight driver is a BC337 with a 1 kΩ base resistor instead of the SMD MOSFET. It is easier to solder on perfboard and switches fully at 3.3 V.</li>
+      <li>Unused inputs: U1 A4 goes to GND, U2 A4 goes to 3V3. Both are fine.</li>
+      <li>Added after the build: the pendant enable button goes directly to <strong>pin 27 (GPIO0)</strong>, other contact on GND. That wire is not drawn on the board above. Full pin map: <code>docs/pinout.md</code>.</li>
+    </ul>
+  </div>
+</section>
+<section class="notes">
+  <h2>After soldering</h2>
+  <div class="note">
+    <ul>
+      <li>With the HAT off the Pi: no continuity between 3V3, 5V and GND.</li>
+      <li>HAT on, drivers disconnected: S1–S6 read about 0 V or 5 V, never in between, and every pendant GPIO reads 3.3 V (internal pull-up) or 0 V.</li>
+      <li>Release the E-stop: pin 7 and both OE pads read 3.3 V. Press it: they read 0 V.</li>
+      <li><code>gpioget -c gpiochip0 4 5 6 12 13 16 19 26</code> changes as you move each knob.</li>
+      <li>The TXB0104 cannot drive optocoupler inputs (TB6600, DM542). If your drivers have those, swap the modules for 74AHCT125. The pin map stays the same.</li>
+    </ul>
+  </div>
+</section>
+</div>
+</div>

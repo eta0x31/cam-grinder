@@ -1,0 +1,118 @@
+<div class="wrap">
+<header>
+  <div class="eyebrow">cam-grinder · hardware · ClearPath driver board · rev A · 2026-12-05</div>
+  <h1>ClearPath Driver Board</h1>
+  <p class="lede">A small add-on board that goes between the interface board's green terminal (S1–S8) and the two ClearPath SD drives. The TXB0104 outputs can only supply about 1 mA, but the ClearPath opto inputs need at least 8 mA. Here each of the six signals switches a BC547B as a low-side switch. The opto's IN+ sits on +5 V and the transistor pulls IN− to ground. The logic stays non-inverted, the boot state is "off", and the E-stop cut-off through the TXB0104 OE still works.</p>
+</header>
+
+<section class="plate">
+  <figure>
+    <div class="scroll">
+%%SVG%%
+    </div>
+    <figcaption>Top view, component side. Solid lines are insulated jumpers on the top side. Dashed lines are bare wire or solder bridges on the underside, seen through the board, so they appear mirrored when you turn it over. Coloured dots are solder joints on a bus. Each of the six channels is identical and takes four rows. Only the two STEP channels get the Schottky diode D1/D2. The output terminals sit on 5.08 mm pitch (every second hole). The input terminal J1 uses the same pitch.</figcaption>
+  </figure>
+  <div class="legend" aria-label="Wire colour legend">
+    <span><i style="background:var(--v5)"></i>+5V</span>
+    <span><i style="background:var(--gnd)"></i>GND</span>
+    <span><i style="background:var(--motx)"></i>X axis</span>
+    <span><i style="background:var(--mota)"></i>A axis</span>
+    <span><i class="dash"></i>underside</span>
+  </div>
+</section>
+
+<section class="plate">
+  <h2>One channel</h2>
+  <pre style="margin:0;overflow-x:auto;font:13px/1.45 var(--ff-mono)">                                    +5V ─────────► ClearPath IN+   (J2/J3 "+")
+                                           ClearPath IN− ◄──┐ (J2/J3 "−")
+                                                            │
+from J1 (TXB B output) ──[R 10k]──┬──────────────────── B   C   BC547B
+                                  │   (STEP only: D ──►|── B to C, Schottky)
+                               [R 100k]                     E
+                                  │                         │
+                                 GND ───────────────────── GND</pre>
+  <p class="lede" style="font-size:14px">TXB high → transistor on → about 9 mA through the opto → input active. TXB low or high-impedance (E-stop) → the 100k pulls the base to ground → opto off. Do not lower the 10k: the TXB0104 has about 4 kΩ inside its output and needs its pin to stay above roughly 3.3 V to read it as high.</p>
+</section>
+
+<div class="grid2">
+<section class="notes">
+  <div>
+    <h2>Build order</h2>
+    <ol class="steps">
+      <li><b>Buses (underside, bare wire).</b> +5V: along the top row from J1 to the right edge, then down the column behind the J2/J3 pins. GND: along the second row to the middle, then down column 10 to the last row. The two never cross.</li>
+      <li><b>Terminals.</b> J1 (8-pole) on the left, J2 and J3 (6-pole each) on the right, wire entries facing outwards.</li>
+      <li><b>Resistors.</b> On each channel, R 10k lies on the upper row and R 100k on the lower row, both spanning 4 holes (10.16 mm).</li>
+      <li><b>Transistors.</b> Flat side facing up (towards the top of the drawing), so the pins read E B C from left to right. Before soldering, check the pinout with the multimeter's diode test: red probe on B, black on C or E, about 0.7 V each.</li>
+      <li><b>Underside bridges per channel.</b> Jumper end → R 10k. Base net: R 10k end, the hole to its right, B and the R 100k end form one vertical run. E → GND bus. Left R 100k end → GND bus. C → the "−" pole. "+" pole → +5V bus.</li>
+      <li><b>Top jumpers.</b> Six insulated wires from J1 to the channel inputs, using fanout lanes in columns 2–6. They do not cross.</li>
+      <li><b>D1/D2 (only X STEP, A STEP).</b> Lay a Schottky diode from the base net (anode, left) to the collector run (cathode, ring on the right). If you have none yet, leave it out and use the scope test below to decide.</li>
+      <li><b>C1</b> 10 µF across the rails next to J1, plus to the +5V row. It is optional, but cheap.</li>
+    </ol>
+  </div>
+  <div class="note warn">
+    <h3>Rewire the ClearPath inputs</h3>
+    <p>Until now each ClearPath input got the signal on IN+ and ground on IN−. On this board, <b>IN+ goes to +5V and IN− goes to the transistor</b>. Each input needs its own pair of wires. If the IN− wires are joined to a common ground anywhere, separate them. The software and polarity settings stay as they are (<code>enableActiveLow: 0</code>).</p>
+  </div>
+  <div class="note">
+    <h3>Cable lengths</h3>
+    <p>Keep the cable from the interface board (S1–S8) to J1 <b>short, at most 20–30 cm</b>. The TXB0104 does not tolerate much cable capacitance and can ring, which shows up as double steps. The long runs to the motors go after this board.</p>
+  </div>
+  <div class="note">
+    <h3>Test before connecting the motors</h3>
+    <ul>
+      <li>With no drives connected and E-stop released, measure from each "−" pole to GND: about 0.1–0.2 V when the signal is active, and no clear reading (open) when it is inactive.</li>
+      <li>With a drive connected, put a multimeter in series with one IN+ and switch EN on. Expect at least 8 mA.</li>
+      <li>Put the scope on X STEP "−" and jog fast. Pulses should be about 2.5 µs wide, low while active, and return cleanly to 5 V between steps. If a pulse is clearly longer than about 4 µs, fit D1/D2.</li>
+      <li>Press the E-stop. All "−" poles must go open (optos off).</li>
+    </ul>
+  </div>
+</section>
+
+<section class="notes">
+  <div>
+    <h2>J1 · input</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Pos</th><th>Signal</th><th>From interface board</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">1</td><td>+5V</td><td class="mono">S8</td></tr>
+        <tr><td class="mono">2</td><td>GND</td><td class="mono">S7</td></tr>
+        <tr><td class="mono">3</td><td>X EN</td><td class="mono">S1</td></tr>
+        <tr><td class="mono">4</td><td>X DIR</td><td class="mono">S2</td></tr>
+        <tr><td class="mono">5</td><td>X STEP</td><td class="mono">S3</td></tr>
+        <tr><td class="mono">6</td><td>A STEP</td><td class="mono">S4</td></tr>
+        <tr><td class="mono">7</td><td>A DIR</td><td class="mono">S5</td></tr>
+        <tr><td class="mono">8</td><td>A EN</td><td class="mono">S6</td></tr>
+      </tbody></table></div>
+  </div>
+  <div>
+    <h2>J2 / J3 · outputs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Pos</th><th>J2 (X axis)</th><th>J3 (A axis)</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">1</td><td>EN + (+5V)</td><td>STEP + (+5V)</td></tr>
+        <tr><td class="mono">2</td><td>EN −</td><td>STEP −</td></tr>
+        <tr><td class="mono">3</td><td>DIR + (+5V)</td><td>DIR + (+5V)</td></tr>
+        <tr><td class="mono">4</td><td>DIR −</td><td>DIR −</td></tr>
+        <tr><td class="mono">5</td><td>STEP + (+5V)</td><td>EN + (+5V)</td></tr>
+        <tr><td class="mono">6</td><td>STEP −</td><td>EN −</td></tr>
+      </tbody></table></div>
+    <p class="lede" style="margin-top:8px;font-size:14px">On the ClearPath side, STEP is input A and DIR is input B. Each pole pair takes one twisted pair of the drive cable.</p>
+  </div>
+  <div>
+    <h2>Parts</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Ref</th><th>Part</th><th>Qty</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">Q1–Q6</td><td>BC547B (TO-92)</td><td class="mono">6</td></tr>
+        <tr><td class="mono">R1,3,5,7,9,11</td><td>10 kΩ, ¼ W</td><td class="mono">6</td></tr>
+        <tr><td class="mono">R2,4,6,8,10,12</td><td>100 kΩ, ¼ W</td><td class="mono">6</td></tr>
+        <tr><td class="mono">D1, D2</td><td>Schottky, e.g. BAT85 / BAT43 (or 1N5817 standing)</td><td class="mono">2</td></tr>
+        <tr><td class="mono">C1</td><td>10 µF / ≥ 10 V electrolytic (optional)</td><td class="mono">1</td></tr>
+        <tr><td class="mono">J1</td><td>PCB terminal 8-pole, 5.08 mm</td><td class="mono">1</td></tr>
+        <tr><td class="mono">J2, J3</td><td>PCB terminal 6-pole, 5.08 mm</td><td class="mono">2</td></tr>
+        <tr><td class="mono">—</td><td>Perfboard, at least 24 × 29 holes (≈ 62 × 75 mm)</td><td class="mono">1</td></tr>
+      </tbody></table></div>
+  </div>
+</section>
+</div>
+</div>

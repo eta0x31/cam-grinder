@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Cam Grinder
+Description=Cam Grinder silent boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/cam-grinder
+ScriptFile=/usr/share/plymouth/themes/cam-grinder/cam-grinder.script

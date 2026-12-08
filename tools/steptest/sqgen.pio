@@ -1,0 +1,21 @@
+; Free-running STEP pulse generator for the driver-board frequency test.
+;
+; One state machine per STEP pin. Constant pulse width, period set by the host:
+;   ISR = high count H (loaded once at init)
+;   X   = low count L  (latest value; `pull noblock` with an empty FIFO copies
+;                       X back into the OSR, so the last value keeps running)
+; Cycle count per period: (H + 2) high + (L + 6) low = H + L + 8.
+
+.program sqgen
+.wrap_target
+    pull noblock        ; OSR <- new low count, or X if the FIFO is empty
+    mov x, osr
+    mov y, isr
+    set pins, 1
+hi:
+    jmp y-- hi
+    set pins, 0
+    mov y, x
+lo:
+    jmp y-- lo
+.wrap
