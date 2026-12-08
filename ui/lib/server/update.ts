@@ -81,7 +81,9 @@ async function fetchLatest(): Promise<ReleaseInfo | null> {
     cache: "no-store",
   });
   if (res.status === 404) return null; // no release yet
-  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  // Rate limit (60 requests/h per IP without login): fall back to the release
+  // page, which has no limit — the version, but no release notes.
+  if (!res.ok) return fetchLatestFromPage();
   const r = (await res.json()) as {
     tag_name: string;
     name: string | null;
@@ -96,6 +98,21 @@ async function fetchLatest(): Promise<ReleaseInfo | null> {
     publishedAt: r.published_at,
     url: r.html_url,
   };
+}
+
+/** github.com/<repo>/releases/latest redirects to .../releases/tag/<tag>. */
+async function fetchLatestFromPage(): Promise<ReleaseInfo | null> {
+  const res = await fetch(`https://github.com/${REPO}/releases/latest`, {
+    method: "HEAD",
+    headers: { "User-Agent": "cam-grinder-updater" },
+    signal: AbortSignal.timeout(8000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const m = res.url.match(/\/releases\/tag\/([^/?#]+)$/);
+  if (!m) return null; // no release yet
+  const version = decodeURIComponent(m[1]);
+  return { version, name: version, notes: "", publishedAt: null, url: res.url };
 }
 
 const MOCK_RELEASE: ReleaseInfo = {

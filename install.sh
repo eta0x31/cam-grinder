@@ -106,10 +106,13 @@ take_lock() {
 }
 
 # --- Stage 1: download a release, hand over to its own installer -----------
+# github.com/<repo>/releases/latest redirects to .../releases/tag/<tag> (no
+# API rate limit); without any release it redirects to .../releases.
 latest_tag() {
-  curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/${CAM_GRINDER_REPO}/releases/latest" 2>/dev/null \
-    | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1 || true
+  local url
+  url="$(curl -fsSLI --max-time 20 -o /dev/null -w '%{url_effective}' \
+    "https://github.com/${CAM_GRINDER_REPO}/releases/latest" 2>/dev/null || true)"
+  case "$url" in */releases/tag/*) printf '%s\n' "${url##*/releases/tag/}" ;; esac
 }
 
 stage1() {
@@ -121,6 +124,8 @@ stage1() {
   if [ "$version" = latest ]; then
     version="$(latest_tag)"
     if [ -z "$version" ]; then
+      curl -fsSI --max-time 20 -o /dev/null "https://github.com/${CAM_GRINDER_REPO}" \
+        || fail "GitHub is not reachable — check the internet connection"
       warn "No GitHub release found for ${CAM_GRINDER_REPO} — installing branch main"
       version=main
     fi
