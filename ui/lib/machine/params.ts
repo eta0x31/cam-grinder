@@ -440,7 +440,7 @@ export const PARAM_SECTIONS: ParamSection[] = [
         path: "pendant.blinkOnLimit",
         label: "Blink worklight at soft limits",
         kind: "bool",
-        default: 0,
+        default: 1,
         boolLabels: ["Off", "On"],
       },
       {

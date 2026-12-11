@@ -53,8 +53,8 @@ const RETRY_MS = 3000;
 const RETRY_MISSING_MS = 30000;
 /**
  * Pendant timing comes from the machine config (Settings > Machine, "Pendant &
- * worklight"): blink at soft limits (default off — the blinking looked erratic
- * on the real lamp), blink hold after the last blocked detent, and — passed to
+ * worklight"): blink at soft limits (default on), blink hold after the last
+ * blocked detent, and — passed to
  * the GPIO helper as environment — blink period and axis-selector debounce.
  */
 
