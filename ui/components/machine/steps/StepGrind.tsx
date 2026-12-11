@@ -146,7 +146,9 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
           <div className="rounded-xl border border-warning/50 bg-warning/10 p-4 text-center text-sm font-semibold text-warning">
             {state.moving
               ? "Cam stopped — moving to the park position…"
-              : state.braking
+              : state.aMoving
+                ? "Turning the cam back to A 0°…"
+                : state.braking
                 ? "Stopping the cam rotation…"
                 : "Lifting the wheel off 2 mm (synchronized)…"}
           </div>

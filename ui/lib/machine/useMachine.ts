@@ -82,7 +82,8 @@ import { defaultConfig } from "./params";
  * surface at `syncRetractMmps` while staying SYNCHRONIZED (the nose can never
  * run into it), (2) the cam brakes, (3) X moves linearly at `returnHomeMmps`
  * (capped by the program speed) to the park position `parkClearanceMm` before
- * the end stop — X stays homed, the next cam can start right away. At rotation start the wheel
+ * the end stop — X stays homed, the next cam can start right away, (4) the cam
+ * turns back to exactly A 0 (shortest way) at the A program speed. At rotation start the wheel
  * travels to the synchronized position at `approachMmps` — clearly faster than
  * the profile's own X velocity, so it catches up and locks on.
  */
@@ -894,9 +895,11 @@ export function useMachine({
         if (r.done) {
           rapidTarget.current = null;
           if (retracting.current) {
-            // Home reached with the cam standing still: the grind is done.
-            retracting.current = false;
-            complete.current = true;
+            // Parked with the cam standing still: turn the cam back to exactly
+            // A 0 (the nearest full turn, i.e. the shortest way) — safe now that
+            // the wheel is far away. The grind completes once A is there.
+            const twoPi = 2 * Math.PI;
+            aTarget.current = Math.round(aRad.current / twoPi) * twoPi;
           }
         }
       } else if (xManualTarget.current != null) {
@@ -931,7 +934,14 @@ export function useMachine({
           );
           aRad.current = r.pos;
           aV.current = r.v;
-          if (r.done) aTarget.current = null;
+          if (r.done) {
+            aTarget.current = null;
+            if (retracting.current && rapidTarget.current == null) {
+              // Retract finished: wheel parked and the cam back at A 0.
+              retracting.current = false;
+              complete.current = true;
+            }
+          }
         } else if (aManualTarget.current != null) {
           const r = stepToward(
             aRad.current,
