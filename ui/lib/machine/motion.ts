@@ -77,8 +77,13 @@ export interface DerivedLimits {
   a: Record<keyof MotionProfiles, Kinematics>;
   /** Max grind rotation speed in rpm (from the A rotation profile). */
   maxRpm: number;
-  /** Hard X-axis limits (mm/s, mm/s²) — what synchronized motion may demand. */
+  /**
+   * Hard X-axis limits (mm/s, mm/s²) — what synchronized motion may demand.
+   * maxSpeed already includes the step-rate cap.
+   */
   xAxis: AxisLimits;
+  /** X max speed is set by the step rate (resolution), not by the config value. */
+  xSpeedByStepRate: boolean;
   /** Max speed (mm/s) of the manual Feed X jog during the approach. */
   feedJogMax: number;
 }
@@ -98,33 +103,39 @@ export function stepRateCap(config: MachineConfig, axis: "x" | "a"): number {
   return perUnit > 0 ? MAX_STEP_HZ / perUnit : Infinity;
 }
 
+/** Profile limits, with the speed capped AFTER the percentage is applied. */
+function deriveCapped(axis: AxisLimits, profile: MotionProfile, cap: number): Kinematics {
+  const k = derive(axis, profile);
+  return { speed: Math.min(k.speed, cap), accel: k.accel };
+}
+
 export function deriveLimits(config: MachineConfig | null): DerivedLimits {
-  const cfgAxes = config?.axes ?? DEFAULT_AXES;
-  // The daemon cannot step faster than MAX_STEP_HZ: plan with the real limit,
-  // so the UI model and the machine stay together.
-  const axes = config
-    ? {
-        x: { ...cfgAxes.x, maxSpeed: Math.min(cfgAxes.x.maxSpeed, stepRateCap(config, "x")) },
-        a: { ...cfgAxes.a, maxSpeed: Math.min(cfgAxes.a.maxSpeed, stepRateCap(config, "a")) },
-      }
-    : cfgAxes;
+  const axes = config?.axes ?? DEFAULT_AXES;
+  // The daemon cannot step faster than MAX_STEP_HZ. The cap is applied to each
+  // derived speed (not to the axis limit before the percentage): a profile at
+  // 25 % of the configured speed must not shrink just because the full axis
+  // speed is out of reach at a fine resolution.
+  const capX = config ? stepRateCap(config, "x") : Infinity;
+  const capA = config ? stepRateCap(config, "a") : Infinity;
   const p = config?.profiles ?? DEFAULT_PROFILES;
-  const rotation = derive(axes.a, p.rotation);
+  const rotation = deriveCapped(axes.a, p.rotation, capA);
+  const xMaxSpeed = Math.min(axes.x.maxSpeed, capX);
   return {
     x: {
-      program: derive(axes.x, p.program),
-      jog: derive(axes.x, p.jog),
-      handwheel: derive(axes.x, p.handwheel),
+      program: deriveCapped(axes.x, p.program, capX),
+      jog: deriveCapped(axes.x, p.jog, capX),
+      handwheel: deriveCapped(axes.x, p.handwheel, capX),
     },
     a: {
-      program: derive(axes.a, p.program),
-      jog: derive(axes.a, p.jog),
-      handwheel: derive(axes.a, p.handwheel),
+      program: deriveCapped(axes.a, p.program, capA),
+      jog: deriveCapped(axes.a, p.jog, capA),
+      handwheel: deriveCapped(axes.a, p.handwheel, capA),
       rotation,
     },
     maxRpm: rotation.speed / 6, // deg/s -> rev/min
-    xAxis: axes.x,
-    feedJogMax: Math.min(config?.grind.feedJogMaxMmps ?? 12, axes.x.maxSpeed),
+    xAxis: { ...axes.x, maxSpeed: xMaxSpeed },
+    xSpeedByStepRate: capX < axes.x.maxSpeed,
+    feedJogMax: Math.min(config?.grind.feedJogMaxMmps ?? 12, xMaxSpeed),
   };
 }
 
@@ -185,30 +196,34 @@ export function syncDemand(radii: Float64Array, wheelRadius: number): SyncDemand
   return { maxSlope, maxCurvature };
 }
 
+/** Which X limit sets the synchronized rotation-speed cap. */
+export type SyncLimit = "speed" | "accel";
+
 /**
  * Highest synchronized rotation speed (rpm) at which the profile keeps the X
  * axis within its hard limits — speed AND acceleration, including the extra X
- * acceleration while the rotation ramps up/down at `aAccelDeg` (deg/s²).
+ * acceleration while the rotation ramps up/down at `aAccelDeg` (deg/s²) — and
+ * which of the two is the binding one.
  */
 export function syncMaxRpm(
   demand: SyncDemand,
   xAxis: AxisLimits,
   aAccelDeg: number,
-): number {
+): { rpm: number; limit: SyncLimit } {
   const alpha = aAccelDeg * (Math.PI / 180);
-  let omega = Infinity;
+  let omegaSpeed = Infinity;
   if (demand.maxSlope > 1e-9) {
-    omega = Math.min(omega, xAxis.maxSpeed / demand.maxSlope);
+    omegaSpeed = xAxis.maxSpeed / demand.maxSlope;
   }
   // d''·ω² + d'·α ≤ aMax  (both maxima added — conservative)
+  let omegaAccel = Infinity;
   const accelBudget = xAxis.maxAccel - demand.maxSlope * alpha;
   if (demand.maxCurvature > 1e-9) {
-    omega = Math.min(
-      omega,
-      accelBudget > 0 ? Math.sqrt(accelBudget / demand.maxCurvature) : 0,
-    );
+    omegaAccel = accelBudget > 0 ? Math.sqrt(accelBudget / demand.maxCurvature) : 0;
   }
-  return (omega * 60) / (2 * Math.PI); // rad/s -> rpm
+  const limit: SyncLimit = omegaAccel < omegaSpeed ? "accel" : "speed";
+  const omega = Math.min(omegaSpeed, omegaAccel);
+  return { rpm: (omega * 60) / (2 * Math.PI), limit }; // rad/s -> rpm
 }
 
 function clampPct(pct: number): number {
@@ -241,8 +256,14 @@ export function stepToward(
     return { pos: target, v: 0, done: true };
   }
   const dir = Math.sign(dist);
-  // Highest speed from which the axis can still stop at the target.
-  const vStop = Math.sqrt(2 * a * Math.abs(dist));
+  // Highest speed from which the axis can still stop at the target, for the
+  // DISCRETE loop: the new speed is applied for a whole frame before the next
+  // check, and each frame can shed only a·dt. The continuous √(2·a·d) ignores
+  // that one-frame lag, so the axis arrives too fast and snaps to a dead stop
+  // (no decel ramp — e.g. jogging into a soft limit). Solving
+  //   d = a·dt²·n(n+1)/2,  v = n·a·dt   for v gives:
+  const adt = a * dt;
+  const vStop = Math.sqrt((adt * adt) / 4 + 2 * a * Math.abs(dist)) - adt / 2;
   const nv = approachVelocity(v, dir * Math.min(vMax, vStop), a * dt);
   const np = pos + nv * dt;
   // Crossing the target this step: snap onto it (the remaining error is

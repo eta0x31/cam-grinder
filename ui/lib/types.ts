@@ -64,8 +64,11 @@ export interface MachineConfig {
 export interface GrindProcess {
   /** Speed (mm/s) of the wheel to the synchronized grind position at rotation start. */
   approachMmps: number;
-  /** Stop & retract phase 1: synchronized lift-off speed (mm/s). */
-  syncRetractMmps: number;
+  /**
+   * Stop & retract phase 1: duration (s) of the synchronized lift-off — the
+   * cam keeps turning this long while the wheel lifts along an S-curve.
+   */
+  retractLiftSec: number;
   /** Stop & retract phase 1: lift-off distance (mm) before the cam brakes. */
   retractLiftMm: number;
   /** Stop & retract phase 3: speed (mm/s) back to the park position. */

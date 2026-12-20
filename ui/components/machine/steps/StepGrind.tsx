@@ -150,7 +150,7 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
                 ? "Turning the cam back to A 0°…"
                 : state.braking
                 ? "Stopping the cam rotation…"
-                : "Lifting the wheel off 2 mm (synchronized)…"}
+                : "Lifting the wheel off (synchronized)…"}
           </div>
           <StopButton onStop={stopGrind} disabled />
         </>

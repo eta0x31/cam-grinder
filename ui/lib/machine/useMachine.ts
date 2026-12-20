@@ -78,9 +78,10 @@ import { defaultConfig } from "./params";
  *     off the nose instead of over-grinding it.
  *  2) Finishing: once the whole cam is at the uniform allowance, the wheel
  *     follows the profile and removes it evenly down to final size.
- * Stop & retract: (1) the wheel is lifted `retractLiftMm` off the ground
- * surface at `syncRetractMmps` while staying SYNCHRONIZED (the nose can never
- * run into it), (2) the cam brakes, (3) X moves linearly at `returnHomeMmps`
+ * Stop & retract: (1) the cam keeps turning for `retractLiftSec` while the
+ * wheel is lifted `retractLiftMm` off the ground surface along an S-curve,
+ * staying SYNCHRONIZED (the nose can never run into it), (2) the cam brakes as
+ * hard as the A axis — and the still-synchronized X axis — allow, (3) X moves linearly at `returnHomeMmps`
  * (capped by the program speed) to the park position `parkClearanceMm` before
  * the end stop — X stays homed, the next cam can start right away, (4) the cam
  * turns back to exactly A 0 (shortest way) at the A program speed. At rotation start the wheel
@@ -103,6 +104,8 @@ const cfgOf = (ref: { current: MachineConfig | null }) => ref.current ?? FALLBAC
 const VEL_TAU_S = 0.03;
 const ACCEL_TAU_S = 0.08;
 const DEG = Math.PI / 180;
+/** Retract brake: fraction of the hard A / X acceleration limits it may use. */
+const BRAKE_MARGIN = 0.9;
 
 export type Axis = "x" | "a";
 /** What a manual nudge moves: an axis, or the grind approach offset. */
@@ -146,6 +149,9 @@ export interface AccelTestParams {
  *  - "cam":   frame the cam large in the center; the wheel may be clipped.
  */
 export type ViewFocus = "setup" | "cam";
+
+/** What limits the grind rotation speed (see `MachineState.rpmLimit`). */
+export type RpmLimit = "rotation" | "x-speed" | "x-step-rate" | "x-accel";
 
 /** Reactive snapshot of the machine, mirrored from the physics refs. */
 export interface MachineState {
@@ -201,8 +207,12 @@ export interface MachineState {
    * the loaded profile and wheel.
    */
   maxRpm: number;
-  /** `maxRpm` is set by the X axis (profile demand), not the A rotation profile. */
-  rpmLimitedByX: boolean;
+  /**
+   * What sets `maxRpm`: the A grind-rotation profile, or the synchronized X
+   * axis — its max speed, its max speed as capped by the step rate (X
+   * resolution), or its max acceleration.
+   */
+  rpmLimit: RpmLimit;
   /** Auto-feed grinding progress, 0..1 (start offset down to final size). */
   grindProgress: number;
   /** Estimated seconds to final size while auto-feeding, null otherwise. */
@@ -370,7 +380,7 @@ export function useMachine({
   // effective rotation-speed cap (rpm).
   const demand = useRef<SyncDemand | null>(null);
   const maxRpm = useRef(limits.maxRpm);
-  const rpmLimitedByX = useRef(false);
+  const rpmLimit = useRef<RpmLimit>("rotation");
 
   const homed = useRef(false);
   const aZeroed = useRef(false);
@@ -383,6 +393,8 @@ export function useMachine({
   const retracting = useRef(false);
   // Phase 1 of the retract: still following the profile while backing off.
   const syncRetract = useRef(false);
+  // Seconds into phase 1 (drives the S-curve lift-off).
+  const retractT = useRef(0);
   // How far (mm) the wheel has been lifted off the ground surface in phase 1.
   const retractLift = useRef(0);
   // Phase 2 of the retract: the cam brakes to a stop, X still synchronized.
@@ -466,7 +478,7 @@ export function useMachine({
     complete: false,
     rpm: FALLBACK_CONFIG.grind.defaultRpm,
     maxRpm: limits.maxRpm,
-    rpmLimitedByX: false,
+    rpmLimit: "rotation",
     grindProgress: 0,
     etaSec: null,
     estop: null,
@@ -580,9 +592,19 @@ export function useMachine({
     const L = limitsRef.current;
     const xCap = demand.current
       ? syncMaxRpm(demand.current, L.xAxis, L.a.rotation.accel)
-      : Infinity;
-    rpmLimitedByX.current = xCap < L.maxRpm;
-    maxRpm.current = Math.min(L.maxRpm, xCap);
+      : null;
+    if (xCap && xCap.rpm < L.maxRpm) {
+      rpmLimit.current =
+        xCap.limit === "accel"
+          ? "x-accel"
+          : L.xSpeedByStepRate
+            ? "x-step-rate"
+            : "x-speed";
+      maxRpm.current = xCap.rpm;
+    } else {
+      rpmLimit.current = "rotation";
+      maxRpm.current = L.maxRpm;
+    }
     if (revPerSec.current * 60 > maxRpm.current) {
       revPerSec.current = maxRpm.current / 60;
     }
@@ -838,6 +860,26 @@ export function useMachine({
       if (xMm.current !== nx) xV.current = 0;
     };
 
+    // Retract phase 2: how hard (rad/s²) the cam may brake at speed `omega`.
+    // As hard as the A axis allows (BRAKE_MARGIN of its hard limit, so the
+    // step daemon's limiter never has to clip), but X is still synchronized
+    // and braking adds d'·α to its acceleration: keep
+    //   d''·ω² + d'·α ≤ X max accel.
+    // Never gentler than the grind-rotation ramp (the rpm cap already makes
+    // that one fit the X limits).
+    const brakeAccel = (omega: number): number => {
+      const L = limitsRef.current;
+      const floor = L.a.rotation.accel * DEG;
+      let alpha = cfgOf(configRef).axes.a.maxAccel * DEG * BRAKE_MARGIN;
+      const dm = demand.current;
+      if (dm && dm.maxSlope > 1e-9) {
+        const budget =
+          L.xAxis.maxAccel * BRAKE_MARGIN - dm.maxCurvature * omega * omega;
+        alpha = Math.min(alpha, budget / dm.maxSlope);
+      }
+      return Math.max(floor, alpha);
+    };
+
     const step = (now: number) => {
       const dt = Math.min((now - lastTime.current) / 1000, 0.05);
       lastTime.current = now;
@@ -963,8 +1005,11 @@ export function useMachine({
       // Rotation (grind): advance A (or brake it during the retract) and grind.
       if (rotating.current) {
         // The spindle ramps to the commanded speed (capped by the rotation
-        // profile) within the rotation acceleration.
-        const rotAcc = L.a.rotation.accel * DEG;
+        // profile) within the rotation acceleration. The retract brake
+        // (phase 2) is quicker: see brakeAccel().
+        const rotAcc = braking.current
+          ? brakeAccel(rotSpeed.current)
+          : L.a.rotation.accel * DEG;
         const cmd =
           Math.min(revPerSec.current, maxRpm.current / 60) * 2 * Math.PI;
 
@@ -979,11 +1024,14 @@ export function useMachine({
           aRad.current += (rotDir.current === "cw" ? -1 : 1) * rotSpeed.current * dt;
 
           if (syncRetract.current) {
-            // Lift off slowly while staying synchronized with the rotation.
-            retractLift.current = Math.min(
-              cfgOf(configRef).grind.retractLiftMm,
-              retractLift.current + cfgOf(configRef).grind.syncRetractMmps * dt,
-            );
+            // Lift off gently while staying synchronized with the rotation:
+            // an S-curve (smoothstep) over `retractLiftSec`, so X starts and
+            // ends the lift without a velocity jump. The lift only starts
+            // counting once the wheel is locked on (not while approaching).
+            const gr = cfgOf(configRef).grind;
+            if (!approaching.current) retractT.current += dt;
+            const u = Math.min(1, retractT.current / Math.max(gr.retractLiftSec, 1e-3));
+            retractLift.current = gr.retractLiftMm * u * u * (3 - 2 * u);
           } else if (atFinalSize.current && !retracting.current) {
             // Finishing passes: count the revolutions turned at final size.
             finishRad.current += rotSpeed.current * dt;
@@ -1047,7 +1095,7 @@ export function useMachine({
             syncRetract.current &&
             (!synced ||
               (!approaching.current &&
-                retractLift.current >= cfgOf(configRef).grind.retractLiftMm - 1e-9))
+                retractT.current >= cfgOf(configRef).grind.retractLiftSec))
           ) {
             syncRetract.current = false;
             approaching.current = false;
@@ -1147,7 +1195,7 @@ export function useMachine({
           complete: complete.current,
           rpm: revPerSec.current * 60,
           maxRpm: maxRpm.current,
-          rpmLimitedByX: rpmLimitedByX.current,
+          rpmLimit: rpmLimit.current,
           grindProgress,
           etaSec,
           estop: estop.current,
@@ -1296,6 +1344,7 @@ export function useMachine({
     autoFeedStartOffset.current = 0;
     retracting.current = false;
     syncRetract.current = false;
+    retractT.current = 0;
     approaching.current = false;
     braking.current = false;
     retractLift.current = 0;
@@ -1445,16 +1494,18 @@ export function useMachine({
     setState((s) => ({ ...s, autoFeed: on }));
   }, []);
 
-  // Stop & retract. Phase 1: the rotation keeps running and the wheel STAYS
-  // synchronized with the profile while it is lifted `retractLiftMm` off
-  // the ground surface, so the nose can never run into it. Phase 2: the cam
-  // brakes to a stop, X still following the profile. Phase 3: with the cam
+  // Stop & retract. Phase 1: the rotation keeps running for `retractLiftSec`
+  // and the wheel STAYS synchronized with the profile while it is lifted
+  // `retractLiftMm` off the ground surface (S-curve), so the nose can never run
+  // into it. Phase 2: the cam brakes quickly (see brakeAccel), X still
+  // following the profile. Phase 3: with the cam
   // standing still, X moves linearly home; then the grind is complete.
   const stopGrind = useCallback(() => {
     if (retracting.current || estop.current) return;
     autoFeed.current = false;
     retracting.current = true;
     retractLift.current = 0;
+    retractT.current = 0;
     if (!rotating.current) {
       rapidSpeed.current = Math.min(cfgOf(configRef).grind.returnHomeMmps, limitsRef.current.x.program.speed);
       rapidTarget.current = parkX(cfgOf(configRef));
@@ -1507,6 +1558,7 @@ export function useMachine({
     autoFeedStage.current = false;
     retracting.current = false;
     syncRetract.current = false;
+    retractT.current = 0;
     approaching.current = false;
     braking.current = false;
     retractLift.current = 0;

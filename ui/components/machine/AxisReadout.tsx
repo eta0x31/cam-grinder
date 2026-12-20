@@ -93,6 +93,12 @@ export function AxisReadout({
   // Rotation-speed cap: grind-rotation motion profile (Settings > Machine),
   // lowered further when the loaded profile would overload the synced X axis.
   const MAX_RPM = Math.max(MIN_RPM, Math.floor(state.maxRpm));
+  const rpmLimitNote = {
+    rotation: "",
+    "x-speed": " · X speed",
+    "x-step-rate": " · X step rate",
+    "x-accel": " · X accel",
+  }[state.rpmLimit];
 
   // Axis selector + multiplier follow the pendant switches. Without pendant
   // hardware they can be set on screen (tap the icons to cycle); in dev the
@@ -227,14 +233,14 @@ export function AxisReadout({
     // auto-feed stage keeps rotation on top (handwheel selector X = rpm).
     const rpmRow: RowData = {
       label: "Rotation speed",
-      hint: `max ${MAX_RPM}`,
+      hint: `max ${MAX_RPM}${rpmLimitNote}`,
       unit: "rpm",
       value: fmt(state.rpm, 0),
       ...jog("rpm", valueRate("rpm")),
       jogDisabled: false,
       onEdit: () =>
         setEdit({
-          title: `Rotation speed (max ${MAX_RPM})`,
+          title: `Rotation speed (max ${MAX_RPM}${rpmLimitNote})`,
           unit: "rpm",
           value: Math.round(state.rpm),
           apply: (v) => machine.setRpm(clamp(Math.round(v), MIN_RPM, MAX_RPM)),
