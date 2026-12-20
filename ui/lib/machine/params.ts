@@ -347,6 +347,17 @@ export const PARAM_SECTIONS: ParamSection[] = [
         default: 20,
       },
       {
+        key: "approachSafeDistance",
+        path: "grind.approachSafeDistanceMm",
+        label: "Approach safety distance",
+        hint: "The approach stops this far before the blank (nose + finishing allowance) — touch off by hand with Feed X",
+        unit: "mm",
+        kind: "number",
+        min: 0,
+        max: 100,
+        default: 10,
+      },
+      {
         key: "feedJogMaxSpeed",
         path: "grind.feedJogMaxMmps",
         label: "Manual Feed X max speed",

@@ -108,6 +108,8 @@ const ACCEL_TAU_S = 0.08;
 const DEG = Math.PI / 180;
 /** Retract brake: fraction of the hard A / X acceleration limits it may use. */
 const BRAKE_MARGIN = 0.9;
+/** Wheel-to-stock gap (mm) below which the contact marker shows "touching". */
+const CONTACT_TOLERANCE_MM = 0.02;
 
 export type Axis = "x" | "a";
 /** What a manual nudge moves: an axis, or the grind approach offset. */
@@ -832,18 +834,47 @@ export function useMachine({
       ctx.fill();
     }
 
-    // Contact point: where the wheel touches the cam at the current angle.
-    if (dressed && p && focus === "cam") {
+    // Contact point: drawn ON THE WHEEL RIM where the wheel meets the stock —
+    // i.e. where it is removing material right now. It is the rim point
+    // nearest to the remaining stock (or the deepest-cutting one). Filled
+    // while the wheel touches the stock, hollow while there is still a gap
+    // (then it marks where the wheel will touch first).
+    if (dressed && p && focus === "cam" && wheelR > 0) {
       const bins = p.radii.length;
-      const cPt = wheelContact(p.radii, bins, theta, 0, wheelR);
-      const [mx, my] = toCanvas(
-        (cPt.bin / bins) * 2 * Math.PI,
-        ground.current[cPt.bin] ?? p.radii[cPt.bin],
-      );
-      ctx.beginPath();
-      ctx.arc(mx, my, 5, 0, 2 * Math.PI);
-      ctx.fillStyle = "#fbbf24";
-      ctx.fill();
+      const g = ground.current;
+      const wx = xMm.current;
+      let best = Infinity;
+      let bx = 0;
+      let by = 0;
+      for (let j = 0; j < bins; j++) {
+        const a = (j / bins) * 2 * Math.PI + theta;
+        const r = g[j] ?? p.radii[j];
+        const dx = r * Math.cos(a) - wx;
+        const dy = r * Math.sin(a);
+        const dist = Math.hypot(dx, dy);
+        if (dist < best) {
+          best = dist;
+          bx = dx;
+          by = dy;
+        }
+      }
+      if (best > 1e-9 && Number.isFinite(best)) {
+        const ux = bx / best;
+        const uy = by / best;
+        const mx = cx + (wx + ux * wheelR) * scale;
+        const my = cy - uy * wheelR * scale;
+        const touching = best - wheelR <= CONTACT_TOLERANCE_MM;
+        ctx.beginPath();
+        ctx.arc(mx, my, 5, 0, 2 * Math.PI);
+        if (touching) {
+          ctx.fillStyle = "#fbbf24";
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
     }
 
     // Rotation center.
@@ -1384,7 +1415,10 @@ export function useMachine({
       envelopeMaxD.current = maxD;
       envelopeMinD.current = minD;
       const floorStart = maxD + cfgOf(configRef).grind.finishAllowanceMm;
-      offset.current = floorStart - minD;
+      // The approach stops a safety distance before the nominal blank: real
+      // raw stock may be larger, and the operator touches off by hand (Feed X).
+      offset.current =
+        floorStart - minD + cfgOf(configRef).grind.approachSafeDistanceMm;
       const blankRadius = floorStart - r;
       ground.current.fill(blankRadius);
     }

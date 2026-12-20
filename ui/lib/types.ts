@@ -65,6 +65,12 @@ export interface GrindProcess {
   /** Speed (mm/s) of the wheel to the synchronized grind position at rotation start. */
   approachMmps: number;
   /**
+   * Safety distance (mm): the start-rotation approach stops this far before
+   * the nominal blank (nose + finishing allowance), so oversized raw stock is
+   * not hit at approach speed. The operator touches off with Feed X.
+   */
+  approachSafeDistanceMm: number;
+  /**
    * Stop & retract phase 1: duration (s) of the synchronized lift-off — the
    * cam keeps turning this long while the wheel lifts along an S-curve.
    */
