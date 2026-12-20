@@ -80,8 +80,10 @@ import { defaultConfig } from "./params";
  *     follows the profile and removes it evenly down to final size.
  * Stop & retract: (1) the cam keeps turning for `retractLiftSec` while the
  * wheel is lifted `retractLiftMm` off the ground surface along an S-curve,
- * staying SYNCHRONIZED (the nose can never run into it), (2) the cam brakes as
- * hard as the A axis — and the still-synchronized X axis — allow, (3) X moves linearly at `returnHomeMmps`
+ * staying SYNCHRONIZED (the nose can never run into it) — but X only ever
+ * moves OUT: it follows the rising profile and holds where it falls away,
+ * (2) the cam brakes as hard as the A axis — and the still-synchronized X
+ * axis — allow (X still only moving out), (3) X moves linearly at `returnHomeMmps`
  * (capped by the program speed) to the park position `parkClearanceMm` before
  * the end stop — X stays homed, the next cam can start right away, (4) the cam
  * turns back to exactly A 0 (shortest way) at the A program speed. At rotation start the wheel
@@ -1072,7 +1074,15 @@ export function useMachine({
             // Retract: lifted off the ground surface, still synchronized.
             target = clamp(target + retractLift.current, cfgOf(configRef).xMinMm, cfgOf(configRef).xEndStopMm);
             xV.current = 0; // X is slaved to the rotation here
-            if (approaching.current) {
+            if (retracting.current) {
+              // Retract (lift-off + braking): X only ever moves OUT. It
+              // follows the profile outward wherever the cam rises toward the
+              // wheel (the nose must never hit it) but holds its position where
+              // the profile falls away — it never moves back in. An approach
+              // that was still running is abandoned: no more moving in.
+              approaching.current = false;
+              if (target > xMm.current) xMm.current = target;
+            } else if (approaching.current) {
               // Travel at constant speed from the current position to the
               // synchronized position; lock on once it is caught up.
               const step = Math.min(cfgOf(configRef).grind.approachMmps, L.x.program.speed) * dt;
@@ -1497,8 +1507,8 @@ export function useMachine({
   // Stop & retract. Phase 1: the rotation keeps running for `retractLiftSec`
   // and the wheel STAYS synchronized with the profile while it is lifted
   // `retractLiftMm` off the ground surface (S-curve), so the nose can never run
-  // into it. Phase 2: the cam brakes quickly (see brakeAccel), X still
-  // following the profile. Phase 3: with the cam
+  // into it; X only moves out, never back in. Phase 2: the cam brakes
+  // quickly (see brakeAccel), X still following the profile outward. Phase 3: with the cam
   // standing still, X moves linearly home; then the grind is complete.
   const stopGrind = useCallback(() => {
     if (retracting.current || estop.current) return;
