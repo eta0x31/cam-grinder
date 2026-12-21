@@ -131,7 +131,7 @@ deploy/
   setup.sh            System setup on the Pi (packages, services, kiosk, boot, GPIO)
   kiosk.sh            Chromium kiosk launcher
   dev-deploy.sh       Install the working tree on a Pi (development)
-  plymouth/, assets/  Boot splash theme and logo
+  plymouth/, assets/  Boot splash theme and vdB logo artwork (assets/src = generator)
 ui/                   Next.js app
   app/                Page + API routes (config, motion, pendant, USB, network, update)
   components/         Machine view, readout, tabs, settings, update dialog

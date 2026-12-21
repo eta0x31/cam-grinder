@@ -17,3 +17,6 @@
 # Board drawing build intermediates
 /docs/src/interface-board/board.svg
 /docs/src/interface-board/wirelist.html
+
+# Python bytecode
+__pycache__/
