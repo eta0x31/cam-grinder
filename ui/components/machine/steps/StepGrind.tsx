@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { XAxisGraph } from "@/components/machine/XAxisGraph";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { Segmented } from "@/components/ui/Segmented";
 import type {
   MachineController,
   MachineState,
@@ -75,8 +77,9 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
       {grindState === "idle" && (
         <>
           {state.complete && (
-            <p className="rounded-xl border border-ok/50 bg-ok/10 p-3 text-center text-sm font-semibold text-ok">
-              ✓ Grind complete — wheel retracted.
+            <p className="flex items-center justify-center gap-2 rounded-xl border border-ok/50 bg-ok/10 px-4 py-3 text-sm font-semibold text-ok">
+              <Icon name="check" />
+              Grind complete — wheel retracted
             </p>
           )}
           <p className="text-sm text-muted">
@@ -88,13 +91,14 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
           <Button
             variant="primary"
             className="w-full"
+            icon="play"
             disabled={!canStart}
             onClick={startGrind}
           >
-            ▶ Start synchronous rotation
+            Start synchronous rotation
           </Button>
           {!canStart && (
-            <p className="text-xs text-muted">
+            <p className="text-sm text-muted">
               Home X, dress the wheel, zero A and load a cam profile first.
             </p>
           )}
@@ -111,10 +115,11 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
           <Button
             variant="primary"
             className="w-full"
+            icon="check"
             disabled={state.approaching}
             onClick={enterAutoFeed}
           >
-            ✓ Confirm — continue to auto feed
+            Confirm — continue to auto feed
           </Button>
           <StopButton onStop={stopGrind} />
         </>
@@ -125,15 +130,16 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
           <GrindProgressCard state={state} />
           {/* Side by side, so the X-axis graphs still fit below. The auto feed
               toggle disappears once the final size is reached. */}
-          <div className="flex gap-3">
+          <div className="flex gap-4">
             {!state.atFinalSize && (
               <Button
                 variant={state.autoFeed ? "secondary" : "primary"}
                 className="flex-1"
+                icon={state.autoFeed ? "pause" : "play"}
                 disabled={state.approaching}
                 onClick={() => setAutoFeed(!state.autoFeed)}
               >
-                {state.autoFeed ? "⏸ Pause auto feed" : "▶ Start auto feed"}
+                {state.autoFeed ? "Pause auto feed" : "Start auto feed"}
               </Button>
             )}
             <StopButton onStop={stopGrind} className="flex-1" />
@@ -143,7 +149,8 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
 
       {grindState === "stopping" && (
         <>
-          <div className="rounded-xl border border-warning/50 bg-warning/10 p-4 text-center text-sm font-semibold text-warning">
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-warning/50 bg-warning/10 px-4 py-3 text-sm font-semibold text-warning">
+            <Icon name="spinner" />
             {state.moving
               ? "Cam stopped — moving to the park position…"
               : state.aMoving
@@ -159,9 +166,12 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
       {/* Live readouts, pinned to the bottom of the card */}
       <div className="mt-auto flex flex-col gap-3 pt-2">
         {showOffset && (
-          <div className="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-2 font-mono text-sm tabular-nums">
-            <span className="text-muted">Material offset</span>
-            <span>{state.offsetMm.toFixed(3)} mm</span>
+          <div className="flex items-baseline justify-between rounded-xl bg-surface-2 px-4 py-2.5">
+            <span className="text-sm text-muted">Material offset</span>
+            <span className="font-mono text-base tabular-nums">
+              {state.offsetMm.toFixed(3)}{" "}
+              <span className="text-sm text-muted">mm</span>
+            </span>
           </div>
         )}
         {synchronized && <XAxisGraph machine={machine} />}
@@ -183,10 +193,11 @@ function StopButton({
     <Button
       variant="danger"
       className={className}
+      icon="stop"
       disabled={disabled}
       onClick={onStop}
     >
-      ⏹ Stop &amp; retract
+      Stop &amp; retract
     </Button>
   );
 }
@@ -209,10 +220,8 @@ function GrindProgressCard({ state }: { state: MachineState }) {
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-2 p-4">
-      <div className="flex items-center justify-between">
-        <span className="text-base font-semibold">
-          {title}
-        </span>
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="text-base font-semibold">{title}</span>
         <span className="font-mono text-lg tabular-nums">{pct}%</span>
       </div>
 
@@ -225,10 +234,10 @@ function GrindProgressCard({ state }: { state: MachineState }) {
         />
       </div>
 
-      <div className="flex items-center justify-between text-sm text-muted">
-        <span>{status}</span>
+      <div className="flex items-baseline justify-between gap-4 text-sm text-muted">
+        <span className="min-w-0">{status}</span>
         {!finished && (
-          <span className="font-mono tabular-nums">
+          <span className="shrink-0 font-mono tabular-nums">
             ETA {formatEta(state.etaSec)}
           </span>
         )}
@@ -256,33 +265,20 @@ function RotationDirPicker({
   value: RotationDir;
   onChange: (dir: RotationDir) => void;
 }) {
-  const options: { dir: RotationDir; icon: string; label: string }[] = [
-    { dir: "cw", icon: "↻", label: "Clockwise" },
-    { dir: "ccw", icon: "↺", label: "Counter-clockwise" },
-  ];
   return (
-    <section className="flex flex-col gap-1">
-      <span className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">
+    <section className="flex flex-col gap-2">
+      <span className="text-xs font-semibold uppercase tracking-wide text-muted">
         Cam rotation
       </span>
-      <div className="flex gap-3" role="radiogroup" aria-label="Cam rotation direction">
-        {options.map((o) => {
-          const selected = value === o.dir;
-          return (
-            <Button
-              key={o.dir}
-              variant="secondary"
-              role="radio"
-              aria-checked={selected}
-              className={`flex-1 ${selected ? "border-accent bg-accent/15 text-accent ring-2 ring-accent" : "text-muted"}`}
-              onClick={() => onChange(o.dir)}
-            >
-              <span className="text-2xl leading-none">{o.icon}</span>
-              {o.label}
-            </Button>
-          );
-        })}
-      </div>
+      <Segmented<RotationDir>
+        ariaLabel="Cam rotation direction"
+        options={[
+          { id: "cw", label: "CW", icon: "rotateCw" },
+          { id: "ccw", label: "CCW", icon: "rotateCcw" },
+        ]}
+        value={value}
+        onChange={onChange}
+      />
     </section>
   );
 }

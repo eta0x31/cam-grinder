@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Icon, type IconName } from "@/components/ui/Icon";
 import type { MachineConfig } from "@/lib/types";
 import type { SaveInfo } from "@/lib/useConfig";
 import { MachineSettings } from "./MachineSettings";
@@ -13,12 +15,12 @@ import type { UseUpdate } from "@/lib/useUpdate";
 
 type SettingsTab = "network" | "machine" | "speedTest" | "accelTest" | "software";
 
-const TABS: { id: SettingsTab; label: string; icon: string }[] = [
-  { id: "network", label: "Network", icon: "📶" },
-  { id: "machine", label: "Machine", icon: "⚙️" },
-  { id: "speedTest", label: "Speed test", icon: "🌀" },
-  { id: "accelTest", label: "Acceleration test", icon: "📈" },
-  { id: "software", label: "Software", icon: "⬆️" },
+const TABS: { id: SettingsTab; label: string; icon: IconName }[] = [
+  { id: "network", label: "Network", icon: "wifi" },
+  { id: "machine", label: "Machine", icon: "sliders" },
+  { id: "speedTest", label: "Speed test", icon: "gauge" },
+  { id: "accelTest", label: "Acceleration test", icon: "chart" },
+  { id: "software", label: "Software", icon: "download" },
 ];
 
 interface SettingsScreenProps {
@@ -51,8 +53,8 @@ export function SettingsScreen({
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-bg">
-      <header className="flex shrink-0 items-stretch gap-3 border-b border-border bg-surface px-4 pt-3">
-        <div className="flex gap-2" role="tablist">
+      <header className="flex shrink-0 items-center gap-4 border-b border-border bg-surface px-4">
+        <div className="flex gap-1 self-stretch pt-3" role="tablist">
           {TABS.map((t) => {
             const active = t.id === tab;
             return (
@@ -63,25 +65,25 @@ export function SettingsScreen({
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
                 className={[
-                  "flex items-center gap-2 whitespace-nowrap rounded-t-xl border border-b-0 px-4 py-3 text-lg font-semibold transition-colors",
+                  "-mb-px flex items-center gap-2.5 whitespace-nowrap rounded-t-xl border border-b-0 px-4 py-3 text-lg font-semibold transition-colors",
                   active
-                    ? "border-accent bg-bg text-accent"
+                    ? "border-border bg-bg text-accent"
                     : "border-transparent text-muted hover:text-text",
                 ].join(" ")}
               >
-                <span aria-hidden>{t.icon}</span>
+                <Icon name={t.icon} />
                 {t.label}
               </button>
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="mb-3 ml-auto flex items-center gap-2 rounded-xl border border-border bg-surface-2 px-5 text-lg font-semibold active:bg-accent active:text-bg"
-        >
-          ✕ Close
-        </button>
+        {/* Same box as the tabs (pt-3 + tab height), so Close lines up with
+            the tab labels. */}
+        <div className="ml-auto flex items-center self-stretch pt-3">
+          <Button variant="secondary" size="sm" icon="close" onClick={onClose}>
+            Close
+          </Button>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">

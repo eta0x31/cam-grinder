@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Numpad } from "@/components/ui/Numpad";
 import { SwipeToUnlock } from "@/components/ui/SwipeToUnlock";
 import { TextKeyboard } from "@/components/ui/TextKeyboard";
@@ -84,17 +86,18 @@ export function MachineSettings({ config, onSave, onRestore }: MachineSettingsPr
   return (
     <div className="flex flex-col gap-4">
       {/* --- Toolbar --- */}
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-center gap-3 border-b border-border bg-bg px-4 py-3">
-        <div className="mr-auto flex min-w-0 items-center gap-3">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex items-center gap-3 border-b border-border bg-bg px-4 py-3">
+        <div className="mr-auto flex min-w-0 items-center gap-4">
           <span
             className={[
-              "flex shrink-0 items-center gap-2 rounded-full border px-4 py-1 text-base font-semibold",
+              "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 py-1.5 text-base font-semibold",
               editable
                 ? "border-warning bg-warning/15 text-warning"
                 : "border-border bg-surface text-muted",
             ].join(" ")}
           >
-            {editable ? "🔓 Editing" : "🔒 Read-only"}
+            <Icon name={editable ? "unlock" : "lock"} />
+            {editable ? "Editing" : "Read-only"}
           </span>
           {editable && (
             <span className="truncate text-base text-muted">
@@ -104,36 +107,46 @@ export function MachineSettings({ config, onSave, onRestore }: MachineSettingsPr
             </span>
           )}
           {!editable && message && (
-            <span className={`truncate text-base ${message.ok ? "text-ok" : "text-danger"}`}>
-              {message.ok ? "✓" : "⚠"} {message.text}
+            <span
+              className={`flex min-w-0 items-center gap-2 text-base ${message.ok ? "text-ok" : "text-danger"}`}
+            >
+              <Icon name={message.ok ? "check" : "warning"} />
+              <span className="truncate">{message.text}</span>
             </span>
           )}
         </div>
         {editable ? (
           <>
-            <ToolbarButton onClick={discard}>✕ Discard</ToolbarButton>
-            <ToolbarButton
-              primary
+            <Button variant="secondary" icon="close" onClick={discard}>
+              Discard
+            </Button>
+            <Button
+              icon="save"
               disabled={changes.length === 0 || problems.length > 0}
               onClick={() => setSaveOpen(true)}
             >
-              💾 Save…
-            </ToolbarButton>
+              Save…
+            </Button>
           </>
         ) : (
           <>
-            <ToolbarButton onClick={() => setHistoryOpen(true)}>🕘 History</ToolbarButton>
-            <ToolbarButton primary onClick={() => setMode("unlock")}>
-              ✎ Edit
-            </ToolbarButton>
+            <Button variant="secondary" icon="history" onClick={() => setHistoryOpen(true)}>
+              History
+            </Button>
+            <Button icon="edit" onClick={() => setMode("unlock")}>
+              Edit
+            </Button>
           </>
         )}
       </div>
 
       {editable && problems.length > 0 && (
-        <div className="rounded-2xl border-2 border-danger bg-danger/10 px-5 py-3 text-base text-danger">
+        <div className="flex flex-col gap-1 rounded-2xl border-2 border-danger bg-danger/10 px-5 py-3 text-base text-danger">
           {problems.map((p) => (
-            <p key={p}>⚠ {p}</p>
+            <p key={p} className="flex items-baseline gap-2">
+              <Icon name="warning" className="h-[1em] w-[1em] translate-y-[0.1em]" />
+              {p}
+            </p>
           ))}
         </div>
       )}
@@ -145,18 +158,15 @@ export function MachineSettings({ config, onSave, onRestore }: MachineSettingsPr
             key={s.id}
             className="mb-4 break-inside-avoid rounded-2xl border border-border bg-surface"
           >
-            <header className="border-b border-border px-5 pt-3 pb-2">
-              <h3 className="text-xl font-semibold">{s.title}</h3>
+            <header className="flex flex-col gap-1 border-b border-border px-5 py-4">
+              <h3 className="text-lg font-semibold">{s.title}</h3>
               {s.description && (
                 <p className="text-sm leading-snug text-muted">{s.description}</p>
               )}
             </header>
-            <table className="w-full table-fixed border-collapse">
-              <colgroup>
-                <col />
-                <col className="w-[7rem]" />
-                <col className="w-[5.25rem]" />
-              </colgroup>
+            {/* Value and unit columns size to their content (whitespace-nowrap,
+                w-px), so the label column gets all the remaining width. */}
+            <table className="w-full border-collapse">
               <tbody>
                 {s.params.map((p) => (
                   <ParamRow
@@ -196,14 +206,19 @@ export function MachineSettings({ config, onSave, onRestore }: MachineSettingsPr
             setEditing(null);
           }}
         >
-          <div className="flex flex-col gap-1 px-1 text-[16px] leading-snug">
+          <div className="flex flex-col gap-1 text-sm leading-snug">
             {editing.hint && <span className="text-muted">{editing.hint}</span>}
             <span className="text-muted">
               Range: {rangeText(editing)} · current{" "}
               {displayValue(editing, getParam(config, editing))}
               {editing.unit ? ` ${editing.unit}` : ""}
             </span>
-            {editError && <span className="font-semibold text-danger">⚠ {editError}</span>}
+            {editError && (
+              <span className="flex items-baseline gap-2 font-semibold text-danger">
+                <Icon name="warning" className="h-[1em] w-[1em] translate-y-[0.1em]" />
+                {editError}
+              </span>
+            )}
           </div>
         </Numpad>
       )}
@@ -261,25 +276,27 @@ function ParamRow({
 
   return (
     <tr className="border-b border-border/60 last:border-b-0">
-      <td className="py-2 pr-3 pl-5 align-middle">
-        <div className="flex items-baseline gap-2">
-          <span className="text-base leading-tight font-medium">{p.label}</span>
-          {!p.key && (
-            <span className="rounded bg-surface-2 px-1.5 text-[0.6rem] font-semibold tracking-wide text-muted uppercase">
-              derived
-            </span>
-          )}
-        </div>
-        {p.hint && <p className="text-xs leading-snug text-muted">{p.hint}</p>}
-        {note && <p className="font-mono text-xs leading-snug text-accent/80">→ {note}</p>}
+      <td className="py-3 pr-4 pl-5 align-middle">
+        <p className="text-base leading-snug">{p.label}</p>
+        {(p.hint || !p.key) && (
+          <p className="mt-0.5 text-xs leading-snug text-muted">
+            {!p.key && (
+              <span className="mr-2 inline-block rounded-md bg-surface-2 px-2 text-[0.6rem] leading-relaxed font-semibold tracking-wide uppercase">
+                derived
+              </span>
+            )}
+            {p.hint}
+          </p>
+        )}
+        {note && <p className="mt-0.5 font-mono text-xs leading-snug text-accent/80">→ {note}</p>}
       </td>
-      <td className="py-1.5 align-middle">
+      <td className="w-px py-2 align-middle whitespace-nowrap">
         <button
           type="button"
           disabled={!editable}
           onClick={onClick}
           className={[
-            "flex min-h-12 w-full flex-col items-end justify-center overflow-hidden rounded-xl px-3 transition-colors",
+            "flex min-h-12 w-full min-w-[5rem] flex-col items-end justify-center rounded-xl px-3 transition-colors",
             editable
               ? changed
                 ? "border-2 border-accent bg-accent/10"
@@ -289,7 +306,7 @@ function ParamRow({
         >
           <span
             className={[
-              "max-w-full truncate leading-tight tabular-nums",
+              "leading-tight tabular-nums",
               isBool ? "text-base font-semibold" : "font-mono text-lg",
               changed ? "text-accent" : "",
             ].join(" ")}
@@ -297,16 +314,14 @@ function ParamRow({
             {displayValue(p, v)}
           </span>
           {changed && (
-            <span className="max-w-full truncate text-[0.6rem] leading-tight text-muted">
+            <span className="text-[0.6rem] leading-tight text-muted">
               was {displayValue(p, was)}
             </span>
           )}
         </button>
       </td>
-      <td className="py-2 pr-4 pl-2 align-middle">
-        <span className="block truncate text-sm text-muted" title={unit}>
-          {unit}
-        </span>
+      <td className="w-px min-w-[3.5rem] py-2 pr-5 pl-2 align-middle text-sm whitespace-nowrap text-muted">
+        {unit}
       </td>
     </tr>
   );
@@ -319,31 +334,12 @@ function rangeText(p: ParamDef): string {
   return lo ?? hi ?? "any";
 }
 
-function ToolbarButton({
-  children,
-  primary,
-  disabled,
-  onClick,
-}: {
-  children: React.ReactNode;
-  primary?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
+function ErrorLine({ text }: { text: string }) {
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={[
-        "flex min-h-14 shrink-0 items-center gap-2 rounded-xl px-6 text-lg font-semibold transition-colors disabled:pointer-events-none disabled:opacity-40",
-        primary
-          ? "bg-accent text-bg active:bg-accent-strong"
-          : "border border-border bg-surface-2 active:bg-surface",
-      ].join(" ")}
-    >
-      {children}
-    </button>
+    <p className="flex items-baseline gap-2 text-base text-danger">
+      <Icon name="warning" className="h-[1em] w-[1em] translate-y-[0.1em]" />
+      {text}
+    </p>
   );
 }
 
@@ -353,7 +349,7 @@ function Modal({ children, wide }: { children: React.ReactNode; wide?: boolean }
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-6">
       <div
-        className={`flex max-h-full w-full flex-col gap-4 rounded-3xl border border-border bg-surface p-6 shadow-2xl ${
+        className={`flex max-h-full w-full flex-col gap-5 rounded-3xl border border-border bg-surface p-6 shadow-2xl ${
           wide ? "max-w-[56rem]" : "max-w-[44rem]"
         }`}
       >
@@ -366,32 +362,26 @@ function Modal({ children, wide }: { children: React.ReactNode; wide?: boolean }
 function UnlockDialog({ onCancel, onUnlock }: { onCancel: () => void; onUnlock: () => void }) {
   return (
     <Modal>
-      <div className="flex items-center gap-4">
-        <span className="text-5xl" aria-hidden>
-          ⚠️
-        </span>
-        <div>
+      <div className="flex items-start gap-5">
+        <Icon name="warning" className="h-16 w-16 text-warning" strokeWidth={1.5} />
+        <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-bold text-warning">Edit machine parameters</h2>
           <p className="text-base">
             These values define the machine geometry, the drives and every motion
             limit. Wrong values can crash the wheel into the cam or overload the
             drives.
           </p>
+          <ul className="flex list-disc flex-col gap-1 pl-6 text-sm text-muted">
+            <li>Changes are collected and only written when you press Save.</li>
+            <li>Every save is kept as a version and can be restored from History.</li>
+            <li>Changing the home position or the drives requires homing X again.</li>
+          </ul>
         </div>
       </div>
-      <ul className="flex list-disc flex-col gap-1 pl-8 text-sm text-muted">
-        <li>Changes are collected and only written when you press Save.</li>
-        <li>Every save is kept as a version and can be restored from History.</li>
-        <li>Changing the home position or the drives requires homing X again.</li>
-      </ul>
       <SwipeToUnlock label="slide to edit" onUnlock={onUnlock} />
-      <button
-        type="button"
-        onClick={onCancel}
-        className="min-h-14 rounded-xl border border-border text-lg font-semibold active:bg-surface-2"
-      >
+      <Button variant="ghost" className="w-full" onClick={onCancel}>
         Cancel
-      </button>
+      </Button>
     </Modal>
   );
 }
@@ -425,8 +415,9 @@ function ChangeList({ changes, fromLabel, toLabel }: { changes: Change[]; fromLa
               <td className="px-4 py-1.5 leading-tight">
                 {p.label}
                 {p.restart && (
-                  <span className="ml-2 text-xs text-warning">
-                    ↻ restarts {p.restart === "motiond" ? "step output" : "pendant helper"}
+                  <span className="ml-2 inline-flex items-center gap-1 text-xs whitespace-nowrap text-warning">
+                    <Icon name="refresh" />
+                    restarts {p.restart === "motiond" ? "step output" : "pendant helper"}
                   </span>
                 )}
               </td>
@@ -479,7 +470,7 @@ function SaveDialog({
       </h2>
       <ChangeList changes={changes} fromLabel="Saved" toLabel="New" />
       <div className="flex flex-col gap-1">
-        <span className="text-sm font-semibold tracking-wide text-muted uppercase">
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase">
           Comment (optional)
         </span>
         <button
@@ -490,24 +481,14 @@ function SaveDialog({
           {comment ? comment : <span className="text-muted">Tap to describe the change…</span>}
         </button>
       </div>
-      {error && <p className="text-base text-danger">⚠ {error}</p>}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="min-h-16 rounded-xl border border-border text-xl font-semibold active:bg-surface-2 disabled:opacity-40"
-        >
+      {error && <ErrorLine text={error} />}
+      <div className="grid grid-cols-2 gap-4">
+        <Button variant="ghost" icon="arrowLeft" disabled={busy} onClick={onCancel}>
           Back
-        </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy}
-          className="min-h-16 rounded-xl bg-accent text-xl font-bold text-bg active:bg-accent-strong disabled:opacity-40"
-        >
-          {busy ? "Saving…" : "💾 Save version"}
-        </button>
+        </Button>
+        <Button icon={busy ? "spinner" : "save"} disabled={busy} onClick={save}>
+          {busy ? "Saving…" : "Save version"}
+        </Button>
       </div>
       {typing && (
         <TextKeyboard
@@ -606,10 +587,15 @@ function HistoryDialog({
     <div className="fixed inset-0 z-40 flex bg-black/80 p-6">
       <div className="flex min-h-0 w-full flex-col gap-4 rounded-3xl border border-border bg-surface p-6 shadow-2xl">
         <div className="flex items-center gap-4">
-          <h2 className="mr-auto text-2xl font-bold">🕘 Saved versions</h2>
-          <ToolbarButton onClick={onClose}>✕ Close</ToolbarButton>
+          <h2 className="mr-auto flex items-center gap-3 text-2xl font-bold">
+            <Icon name="history" />
+            Saved versions
+          </h2>
+          <Button variant="secondary" size="sm" icon="close" onClick={onClose}>
+            Close
+          </Button>
         </div>
-        {error && <p className="text-base text-danger">⚠ {error}</p>}
+        {error && <ErrorLine text={error} />}
         {versions && versions.length === 0 && (
           <p className="text-lg text-muted">
             No saved versions yet — the first save creates the history.
@@ -663,7 +649,7 @@ function HistoryDialog({
                       {entry.comment || <i className="text-muted">no comment</i>}
                     </p>
                   </div>
-                  <span className="text-sm font-semibold tracking-wide text-muted uppercase">
+                  <span className="text-xs font-semibold tracking-wide text-muted uppercase">
                     Differences to the active configuration
                   </span>
                   {preview ? (

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "./Button";
+import { Icon } from "./Icon";
 
 interface TextKeyboardProps {
   title: string;
@@ -78,8 +80,8 @@ export function TextKeyboard({
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-[3vh]">
       <div className="flex h-full w-[min(96vw,1500px)] flex-col gap-3 rounded-2xl border border-border bg-surface p-5 shadow-2xl">
         <div className="flex items-baseline gap-4">
-          <div className="text-[22px] font-semibold">{title}</div>
-          {hint && <div className="text-[16px] text-muted">{hint}</div>}
+          <div className="text-lg font-semibold">{title}</div>
+          {hint && <div className="text-sm text-muted">{hint}</div>}
         </div>
 
         <div className="flex items-center gap-3 rounded-xl bg-bg px-4 py-3">
@@ -93,7 +95,7 @@ export function TextKeyboard({
             <button
               type="button"
               onClick={() => setReveal((r) => !r)}
-              className="h-[56px] shrink-0 rounded-lg border border-border px-4 text-[18px] active:bg-surface-2"
+              className="min-h-12 shrink-0 rounded-xl border border-border px-4 text-base font-medium active:bg-surface-2"
             >
               {reveal ? "Hide" : "Show"}
             </button>
@@ -109,7 +111,7 @@ export function TextKeyboard({
                   active={shift}
                   onClick={() => setShift((s) => !s)}
                 >
-                  ⇧
+                  <Icon name="shift" />
                 </Key>
               )}
               {row.map((k) => (
@@ -119,7 +121,7 @@ export function TextKeyboard({
               ))}
               {!symbols && i === 2 && (
                 <Key wide onClick={() => setText((t) => t.slice(0, -1))}>
-                  ⌫
+                  <Icon name="backspace" />
                 </Key>
               )}
             </div>
@@ -133,7 +135,7 @@ export function TextKeyboard({
             </Key>
             {symbols && (
               <Key wide onClick={() => setText((t) => t.slice(0, -1))}>
-                ⌫
+                <Icon name="backspace" />
               </Key>
             )}
             <Key wide onClick={() => setText("")}>
@@ -142,22 +144,13 @@ export function TextKeyboard({
           </div>
         </div>
 
-        <div className="grid h-[76px] shrink-0 grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-xl border border-border text-[24px] font-semibold active:bg-surface-2"
-          >
+        <div className="grid shrink-0 grid-cols-2 gap-3">
+          <Button variant="ghost" onClick={onCancel}>
             Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!ok}
-            onClick={() => onConfirm(text)}
-            className="rounded-xl bg-accent text-[24px] font-bold text-bg active:bg-accent-strong disabled:opacity-40"
-          >
+          </Button>
+          <Button disabled={!ok} onClick={() => onConfirm(text)}>
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

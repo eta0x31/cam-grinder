@@ -23,58 +23,53 @@ export function StepSetup({ machine, config, onOpenSettings }: StepSetupProps) {
   const { state, homeX, calculateWheelSize, setAZero } = machine;
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <section className="flex flex-col gap-1">
+    <div className="flex flex-1 flex-col gap-5">
+      <section className="flex flex-col gap-2">
         <Button
           variant={state.homed ? "secondary" : "primary"}
           className="w-full"
+          icon={state.moving ? "spinner" : state.homed ? "check" : "home"}
           disabled={state.moving || state.rotating}
           onClick={homeX}
         >
           {state.moving
-            ? "⏳ Homing…"
+            ? "Homing…"
             : state.homed
-              ? "✓ X homed — re-home"
-              : "⌂ Home X axis"}
+              ? "X homed — home again"
+              : "Home X axis"}
         </Button>
       </section>
 
-      <section className="flex flex-col gap-1">
+      <section className="flex flex-col gap-2">
         <Button
           variant={state.wheelRadiusMm != null ? "secondary" : "primary"}
           className="w-full"
+          icon={state.wheelRadiusMm != null ? "check" : "diamond"}
           disabled={!state.homed || state.moving}
           onClick={calculateWheelSize}
         >
           {state.wheelRadiusMm != null
-            ? "✓ Wheel dressed — measure again"
-            : "📐 Wheel dressed"}
+            ? `Wheel Ø ${(state.wheelRadiusMm * 2).toFixed(2)} mm — measure again`
+            : "Wheel dressed"}
         </Button>
-        <p className="px-1 text-xs text-muted">
+        <p className="text-sm text-muted">
           Jog the wheel onto the diamond (
           {config ? `${config.dressingDiamondOffsetMm} mm from zero` : "—"}) with
           the X ± buttons, then confirm.
-          {state.wheelRadiusMm != null && (
-            <>
-              {" "}
-              <span className="font-mono text-text">
-                Ø {(state.wheelRadiusMm * 2).toFixed(2)} mm
-              </span>
-            </>
-          )}
         </p>
       </section>
 
-      <section className="flex flex-col gap-1">
+      <section className="flex flex-col gap-2">
         <Button
           variant={state.aZeroed ? "secondary" : "primary"}
           className="w-full"
+          icon={state.aZeroed ? "check" : "crosshair"}
           disabled={state.rotating}
           onClick={setAZero}
         >
-          {state.aZeroed ? "✓ A zeroed — set again" : "⊙ Zero A axis"}
+          {state.aZeroed ? "A zeroed — set again" : "Zero A axis"}
         </Button>
-        <p className="px-1 text-xs text-muted">
+        <p className="text-sm text-muted">
           Rotate the cam to the start angle with the A ± buttons, then set it as
           zero.
         </p>
@@ -84,10 +79,11 @@ export function StepSetup({ machine, config, onOpenSettings }: StepSetupProps) {
         <Button
           variant="ghost"
           className="w-full"
+          icon="settings"
           disabled={state.moving || state.rotating}
           onClick={onOpenSettings}
         >
-          ⚙ Settings
+          Settings
         </Button>
       </section>
     </div>

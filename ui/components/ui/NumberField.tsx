@@ -41,15 +41,19 @@ export function NumberField({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full flex-col rounded-2xl border border-border bg-surface p-4 text-left transition-colors hover:border-accent active:bg-surface-2"
+        className="flex w-full items-center gap-4 rounded-xl border border-border bg-surface-2 px-4 py-3 text-left transition-colors hover:border-accent active:bg-surface"
       >
-        <span className="text-base text-muted">{label}</span>
-        {hint && <span className="mt-0.5 text-xs text-muted/70">{hint}</span>}
-        <span className="mt-2 flex items-baseline gap-2">
-          <span className="font-mono text-3xl tabular-nums text-text">
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+            {label}
+          </span>
+          {hint && <span className="text-xs text-muted">{hint}</span>}
+        </span>
+        <span className="flex shrink-0 items-baseline gap-2 whitespace-nowrap">
+          <span className="font-mono text-2xl tabular-nums text-text">
             {display}
           </span>
-          {unit && <span className="text-lg text-muted">{unit}</span>}
+          {unit && <span className="text-sm text-muted">{unit}</span>}
         </span>
       </button>
 

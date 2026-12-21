@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { UsbDxfPicker } from "@/components/machine/UsbDxfPicker";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { NumberField } from "@/components/ui/NumberField";
 import type { CamProfile } from "@/lib/profile";
 
@@ -40,14 +41,14 @@ export function StepLoadDxf({
         className="w-full"
         onClick={() => setPickerOpen(true)}
       >
-        <FolderIcon className="h-6 w-6 text-accent" />
-        {fileName ? fileName : "Load DXF file…"}
+        <Icon name="folder" className="h-[1.2em] w-[1.2em] text-accent" />
+        <span className="truncate">{fileName ? fileName : "Load DXF file…"}</span>
       </Button>
 
       {parseError && <p className="text-sm text-danger">{parseError}</p>}
 
       {profile && (
-        <dl className="grid grid-cols-3 gap-2 text-center font-mono text-sm">
+        <dl className="grid grid-cols-3 gap-3">
           <Stat label="Base Ø" value={(profile.minRadius * 2).toFixed(1)} />
           <Stat label="Peak R" value={profile.maxRadius.toFixed(1)} />
           <Stat
@@ -78,22 +79,13 @@ export function StepLoadDxf({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg bg-surface-2 px-2 py-2">
-      <div className="text-xs text-muted">{label}</div>
-      <div className="text-base text-text">{value}</div>
+    <div className="flex flex-col gap-1 rounded-xl bg-surface-2 px-4 py-3">
+      <dt className="text-xs font-semibold uppercase tracking-wide text-muted">
+        {label}
+      </dt>
+      <dd className="font-mono text-lg tabular-nums text-text">
+        {value} <span className="text-sm text-muted">mm</span>
+      </dd>
     </div>
-  );
-}
-
-function FolderIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden>
-      <path
-        d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }

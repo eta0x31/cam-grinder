@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SevenSegment } from "@/components/machine/SevenSegment";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Numpad } from "@/components/ui/Numpad";
+import { TestStatusBar } from "./TestStatusBar";
 import type { Axis, MachineController } from "@/lib/machine/useMachine";
 import type { MachineConfig } from "@/lib/types";
 import type { SaveInfo } from "@/lib/useConfig";
@@ -223,16 +226,17 @@ export function AccelTest({ config, machine, onSaveConfig }: AccelTestProps) {
             {tooClose && ` — at least ${MIN_SPAN[axis]} ${info.unit} needed`}
           </p>
         )}
-        <div className="flex gap-3">
-          <button
-            type="button"
+        <div className="flex gap-4">
+          <Button
+            variant="secondary"
+            icon="arrowLeft"
             onClick={() => setStage(isA ? "axis" : "teachA")}
-            className="rounded-xl border border-border bg-surface-2 px-6 py-3 text-lg font-semibold active:bg-accent active:text-bg"
           >
-            ← Back
-          </button>
-          <button
-            type="button"
+            Back
+          </Button>
+          <Button
+            icon="check"
+            className="min-w-[16rem]"
             disabled={tooClose || state.moving}
             onClick={() => {
               if (isA) {
@@ -243,10 +247,9 @@ export function AccelTest({ config, machine, onSaveConfig }: AccelTestProps) {
                 startRun();
               }
             }}
-            className="rounded-xl bg-accent px-8 py-3 text-lg font-bold text-bg active:bg-accent-strong disabled:opacity-40"
           >
-            ✓ Set {isA ? "A" : "B"} here
-          </button>
+            Set {isA ? "A" : "B"} here
+          </Button>
         </div>
       </div>
     );
@@ -264,27 +267,19 @@ export function AccelTest({ config, machine, onSaveConfig }: AccelTestProps) {
 
   return (
     <div className="flex h-full flex-col gap-3">
-      <div
-        className={`flex shrink-0 items-center gap-3 rounded-xl border px-4 py-1.5 ${
-          runningNow ? "motor-test-pulse border-ok bg-ok/15 text-ok" : "border-border bg-surface text-muted"
-        }`}
-      >
-        <span className="text-base font-semibold">
-          {runningNow
-            ? `▶ SHUTTLING ${info.label} — release Enable to stop`
+      <TestStatusBar
+        running={runningNow}
+        enableHeld={pendant.enable}
+        text={
+          runningNow
+            ? `SHUTTLING ${info.label} — release Enable to stop`
             : pendant.present
-              ? "Hold ENABLE on the pendant to shuttle A ⇄ B"
-              : "Pendant not connected — the test cannot run"}
-        </span>
-        <span className="ml-auto font-mono text-sm">strokes {live.strokes}</span>
-        <span
-          className={`rounded-lg border px-3 py-1 font-mono text-sm font-bold ${
-            pendant.enable ? "border-ok bg-ok text-bg" : "border-border text-muted"
-          }`}
-        >
-          ENABLE
-        </span>
-      </div>
+              ? "Hold ENABLE on the pendant to shuttle between A and B"
+              : "Pendant not connected — the test cannot run"
+        }
+      >
+        <span className="font-mono">strokes {live.strokes}</span>
+      </TestStatusBar>
 
       <div className="grid min-h-0 flex-1 grid-cols-[1.1fr_1fr] gap-3">
         {/* Acceleration (handwheel) */}
@@ -309,32 +304,22 @@ export function AccelTest({ config, machine, onSaveConfig }: AccelTestProps) {
           <AccelGauge accel={accel} limit={cfgAxis?.maxAccel ?? accel} unit={info.unit} />
           <div className="mt-auto flex flex-col gap-2">
             {saved ? (
-              <p className="text-sm text-ok">✓ {saved}</p>
+              <p className="flex items-center gap-2 text-sm text-ok">
+                <Icon name="check" />
+                {saved}
+              </p>
             ) : (
-              <button
-                type="button"
-                disabled={!changed}
-                onClick={() => void saveAccel()}
-                className="rounded-xl bg-accent px-4 py-3 text-lg font-bold text-bg active:bg-accent-strong disabled:opacity-40"
-              >
-                Save {fmt(accel)} {info.unit}/s² as {info.label} max acceleration
-              </button>
+              <Button icon="save" disabled={!changed} onClick={() => void saveAccel()}>
+                Save {fmt(accel)} {info.unit}/s² as {info.label} max accel
+              </Button>
             )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setStage("teachA")}
-                className="flex-1 rounded-xl border border-border bg-surface-2 px-4 py-2.5 text-base font-semibold active:bg-accent active:text-bg"
-              >
+            <div className="flex gap-3">
+              <Button variant="secondary" size="sm" className="flex-1" onClick={() => setStage("teachA")}>
                 New positions
-              </button>
-              <button
-                type="button"
-                onClick={() => setStage("axis")}
-                className="flex-1 rounded-xl border border-border bg-surface-2 px-4 py-2.5 text-base font-semibold active:bg-accent active:text-bg"
-              >
+              </Button>
+              <Button variant="secondary" size="sm" className="flex-1" onClick={() => setStage("axis")}>
                 Other axis
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -435,7 +420,7 @@ function StepDots({ step }: { step: 1 | 2 }) {
               i + 1 < step ? "bg-ok text-bg" : i + 1 === step ? "bg-accent text-bg" : "bg-surface-2 text-muted"
             }`}
           >
-            {i + 1 < step ? "✓" : i + 1}
+            {i + 1 < step ? <Icon name="check" strokeWidth={2.5} /> : i + 1}
           </span>
           <span className={i + 1 === step ? "text-text" : "text-muted"}>{l}</span>
           {i < 2 && <span className="text-muted">—</span>}

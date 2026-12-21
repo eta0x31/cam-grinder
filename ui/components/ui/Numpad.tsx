@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 
 interface NumpadProps {
   /** Title shown above the display (e.g. the field label). */
@@ -29,10 +30,9 @@ type Tone = "secondary" | "ghost" | "primary";
  * Numeric keypad overlay. Appears whenever a number must be entered so the
  * operator never needs the on-screen OS keyboard.
  *
- * Its dimensions are in fixed pixels / viewport units (not rem) so it keeps a
- * predictable size independent of the global ~200% root font scale used to
- * enlarge the rest of the touch UI. It fills most of the screen height, leaving
- * a small margin top and bottom.
+ * Sized in rem like the rest of the UI (same type scale as the other
+ * dialogs); it fills most of the screen height, leaving a small margin top and
+ * bottom, and the key grid takes whatever height is left.
  */
 export function Numpad({
   title,
@@ -107,16 +107,16 @@ export function Numpad({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-[4vh]">
-      <div className="flex h-full w-[min(92vw,680px)] flex-col gap-3 rounded-2xl border border-border bg-surface p-5 shadow-2xl">
-        <div className="text-[18px] text-muted">{title}</div>
+      <div className="flex h-full w-[min(92vw,24rem)] flex-col gap-3 rounded-3xl border border-border bg-surface p-5 shadow-2xl">
+        <div className="truncate text-lg font-semibold">{title}</div>
 
-        <div className="flex items-baseline gap-2 rounded-xl bg-bg px-4 py-4">
+        <div className="flex items-baseline gap-3 rounded-xl bg-bg px-4 py-3">
           <div
             ref={displayRef}
             className="min-w-0 flex-1 overflow-x-auto text-right"
           >
             <span
-              className={`whitespace-nowrap rounded-md px-1 font-mono text-[40px] leading-none tabular-nums ${
+              className={`whitespace-nowrap rounded-md px-1 font-mono text-4xl leading-none tabular-nums ${
                 fresh ? "bg-accent/30" : ""
               }`}
             >
@@ -124,7 +124,7 @@ export function Numpad({
             </span>
           </div>
           {unit && (
-            <span className="shrink-0 text-[18px] text-muted">{unit}</span>
+            <span className="shrink-0 text-lg text-muted">{unit}</span>
           )}
         </div>
 
@@ -141,16 +141,16 @@ export function Numpad({
           {allowDecimal ? <Key onClick={() => press(".")}>.</Key> : <span />}
         </div>
 
-        <div className="grid h-[72px] shrink-0 grid-cols-2 gap-3">
+        <div className="grid h-12 shrink-0 grid-cols-2 gap-3">
           <Key tone="ghost" onClick={backspace}>
-            ⌫
+            <Icon name="backspace" />
           </Key>
           <Key tone="ghost" onClick={clear}>
             C
           </Key>
         </div>
 
-        <div className="grid h-[76px] shrink-0 grid-cols-2 gap-3">
+        <div className="grid h-14 shrink-0 grid-cols-2 gap-3">
           <Key tone="ghost" onClick={onCancel}>
             Cancel
           </Key>
@@ -182,7 +182,7 @@ function Key({
     <button
       type="button"
       onClick={onClick}
-      className={`flex h-full w-full items-center justify-center rounded-xl text-[26px] font-semibold transition-all duration-75 ${TONES[tone]}`}
+      className={`flex h-full w-full items-center justify-center rounded-xl text-xl font-semibold transition-all duration-75 ${TONES[tone]}`}
     >
       {children}
     </button>

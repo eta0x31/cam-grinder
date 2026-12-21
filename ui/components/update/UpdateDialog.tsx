@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useMpgCapture } from "@/lib/useMpg";
 import type { UseUpdate } from "@/lib/useUpdate";
 
@@ -53,7 +54,10 @@ export function UpdateDialog({ update, machineBusy }: UpdateDialogProps) {
         {phase === "offer" && (
           <>
             <div>
-              <h2 className="text-2xl font-bold">⬆️ Update available</h2>
+              <h2 className="flex items-center gap-3 text-2xl font-bold">
+                <Icon name="download" className="text-accent" />
+                Update available
+              </h2>
               <p className="mt-1 text-lg text-muted">
                 <span className="font-semibold text-accent">{latest?.name}</span>
                 {latest?.name !== latest?.version && ` (${latest?.version})`} — installed:{" "}
@@ -62,8 +66,7 @@ export function UpdateDialog({ update, machineBusy }: UpdateDialogProps) {
             </div>
             {latest?.notes ? (
               <pre
-                className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-bg p-4 font-sans text-text"
-                style={{ fontSize: 17, lineHeight: 1.45 }}
+                className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-bg p-4 font-sans text-sm leading-relaxed text-text"
               >
                 {latest.notes}
               </pre>
@@ -87,7 +90,7 @@ export function UpdateDialog({ update, machineBusy }: UpdateDialogProps) {
               <Button variant="secondary" onClick={update.close}>
                 Later
               </Button>
-              <Button onClick={update.start} disabled={machineBusy}>
+              <Button icon="download" onClick={update.start} disabled={machineBusy}>
                 Install update
               </Button>
             </div>
@@ -97,10 +100,25 @@ export function UpdateDialog({ update, machineBusy }: UpdateDialogProps) {
         {phase !== "offer" && (
           <>
             <div className="flex items-baseline gap-4">
-              <h2 className="mr-auto text-2xl font-bold">
-                {phase === "progress" && `Updating${target ? ` to ${target}` : ""} …`}
-                {phase === "done" && `✓ Updated${target ? ` to ${target}` : ""}`}
-                {phase === "failed" && "✕ Update failed"}
+              <h2 className="mr-auto flex items-center gap-3 text-2xl font-bold">
+                {phase === "progress" && (
+                  <>
+                    <Icon name="spinner" className="text-accent" />
+                    {`Updating${target ? ` to ${target}` : ""}…`}
+                  </>
+                )}
+                {phase === "done" && (
+                  <>
+                    <Icon name="check" className="text-ok" />
+                    {`Updated${target ? ` to ${target}` : ""}`}
+                  </>
+                )}
+                {phase === "failed" && (
+                  <>
+                    <Icon name="close" className="text-danger" />
+                    Update failed
+                  </>
+                )}
               </h2>
               <span className="font-mono text-2xl font-bold tabular-nums">{progress}%</span>
             </div>
@@ -138,8 +156,7 @@ export function UpdateDialog({ update, machineBusy }: UpdateDialogProps) {
                 const el = e.currentTarget;
                 stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
               }}
-              className="h-[16rem] overflow-y-auto whitespace-pre-wrap break-all rounded-xl border border-border bg-black p-3 font-mono text-muted"
-              style={{ fontSize: 13, lineHeight: 1.35 }}
+              className="h-[16rem] overflow-y-auto whitespace-pre-wrap break-all rounded-xl border border-border bg-black p-3 font-mono text-xs leading-snug text-muted"
             >
               {formatLog(log) || "Waiting for the installer …"}
             </pre>

@@ -188,13 +188,13 @@ export function XAxisGraph({ machine }: { machine: MachineController }) {
 
   return (
     <div
-      className="grid grid-cols-2 gap-3 rounded-2xl border border-border bg-surface p-3"
+      className="grid grid-cols-2 gap-6 rounded-xl border border-border bg-surface-2/40 px-4 py-3"
       title={`Dashed red line = X limit (${maxSpeed} mm/s, ${maxAccel} mm/s²)`}
     >
       {CHANNELS.map((ch, c) => (
         <div key={ch.label} className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap font-mono text-xs tabular-nums">
-            <span className="shrink-0 uppercase text-muted">
+            <span className="shrink-0 font-sans font-semibold uppercase tracking-wide text-muted">
               {ch.label}
             </span>
             <span className="ml-auto shrink-0 text-base font-semibold text-text">

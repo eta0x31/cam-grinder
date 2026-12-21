@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Icon } from "./Icon";
 
 interface SwipeToUnlockProps {
   label: string;
@@ -104,7 +105,7 @@ export function SwipeToUnlock({ label, onUnlock }: SwipeToUnlockProps) {
           transition: dragging ? "none" : "transform 250ms ease-out",
         }}
       >
-        {done ? "🔓" : "➜"}
+        <Icon name={done ? "unlock" : "arrowRight"} className="h-[45%] w-[45%]" strokeWidth={2.25} />
       </div>
     </div>
   );

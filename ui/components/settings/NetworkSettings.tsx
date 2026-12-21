@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { TextKeyboard } from "@/components/ui/TextKeyboard";
 import type {
   NetDevice,
@@ -124,7 +126,7 @@ export function NetworkSettings() {
     <div className="grid h-full grid-cols-1 gap-4 lg:grid-cols-[1fr_1.15fr]">
       {/* --- Status --- */}
       <section className="flex min-h-0 flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
-        <h3 className="text-lg font-semibold">Network status</h3>
+        <h3 className="flex min-h-12 items-center text-lg font-semibold">Network status</h3>
 
         <div className="flex items-center gap-3 rounded-xl bg-bg px-4 py-3">
           <span
@@ -161,19 +163,22 @@ export function NetworkSettings() {
       <section className="flex min-h-0 flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-center gap-3">
           <h3 className="text-lg font-semibold">Wi-Fi networks</h3>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="ml-auto"
+            icon={scanning ? "spinner" : "refresh"}
             disabled={scanning || !!busy}
             onClick={() => scan(true)}
-            className="ml-auto rounded-xl border border-border bg-surface-2 px-4 py-2 text-base font-semibold active:bg-accent active:text-bg disabled:opacity-40"
           >
-            {scanning ? "⏳ Scanning…" : "↻ Rescan"}
-          </button>
+            {scanning ? "Scanning…" : "Rescan"}
+          </Button>
         </div>
 
         {busy && (
-          <p className="rounded-xl border border-accent/50 bg-accent/10 p-3 text-sm text-accent">
-            ⏳ {busy}
+          <p className="flex items-center gap-2 rounded-xl border border-accent/50 bg-accent/10 p-3 text-sm text-accent">
+            <Icon name="spinner" />
+            {busy}
           </p>
         )}
         {actionError && (
@@ -197,41 +202,45 @@ export function NetworkSettings() {
           {networks?.map((n) => (
             <li
               key={n.ssid}
-              className={`flex items-center gap-3 rounded-xl border px-4 py-2 ${n.inUse ? "border-accent bg-accent/10" : "border-border bg-bg"}`}
+              className={`flex items-center gap-4 rounded-xl border px-4 py-3 ${n.inUse ? "border-accent bg-accent/10" : "border-border bg-bg"}`}
             >
               <SignalBars signal={n.signal} />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-base font-semibold">
                   {n.ssid}
                 </span>
-                <span className="text-xs text-muted">
-                  {n.security ? `🔒 ${n.security}` : "Open"} · {n.signal}%
+                <span className="flex items-center gap-1.5 text-xs text-muted">
+                  {n.security && <Icon name="lock" />}
+                  {n.security ? n.security : "Open"} · {n.signal}%
                   {n.saved && !n.inUse && " · saved"}
                   {n.inUse && <span className="text-accent"> · connected</span>}
                 </span>
               </div>
               {n.saved && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted"
                   disabled={!!busy}
                   onClick={() => disconnect(n.ssid)}
-                  className="rounded-xl border border-border px-4 py-2 text-base font-semibold text-muted active:bg-surface-2 disabled:opacity-40"
                 >
                   Forget
-                </button>
+                </Button>
               )}
               {n.inUse ? (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="border-danger/60 text-danger"
                   disabled={!!busy}
                   onClick={() => disconnect()}
-                  className="rounded-xl border border-danger/60 px-4 py-2 text-base font-semibold text-danger active:bg-danger active:text-bg disabled:opacity-40"
                 >
                   Disconnect
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  className="min-w-[8rem]"
                   disabled={!!busy}
                   onClick={() =>
                     // Saved networks reuse their stored password.
@@ -239,10 +248,9 @@ export function NetworkSettings() {
                       ? setConnectTo(n)
                       : connect(n, undefined)
                   }
-                  className="rounded-xl bg-accent px-4 py-2 text-base font-bold text-bg active:bg-accent-strong disabled:opacity-40"
                 >
                   Connect
-                </button>
+                </Button>
               )}
             </li>
           ))}

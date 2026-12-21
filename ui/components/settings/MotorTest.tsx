@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SevenSegment } from "@/components/machine/SevenSegment";
+import { Icon } from "@/components/ui/Icon";
 import { Numpad } from "@/components/ui/Numpad";
+import { Segmented } from "@/components/ui/Segmented";
+import { TestStatusBar } from "./TestStatusBar";
 import { SwipeToUnlock } from "@/components/ui/SwipeToUnlock";
 import type { MachineConfig } from "@/lib/types";
 import {
@@ -226,34 +229,18 @@ function StatusBar({
 }) {
   const running = test.running;
   const text = running
-    ? "▶ RUNNING — release Enable to stop"
+    ? "RUNNING — release Enable to stop"
     : pendantPresent
       ? "Hold ENABLE on the pendant to run"
       : "Pendant not connected — the test cannot run";
   return (
-    <div
-      className={`flex shrink-0 items-center gap-3 rounded-xl border px-4 py-1.5 ${
-        running ? "motor-test-pulse border-ok bg-ok/15 text-ok" : "border-border bg-surface text-muted"
-      }`}
+    <TestStatusBar
+      running={running}
+      text={text}
+      enableHeld={pendantPresent && enableHeld}
     >
-      <span className="text-base font-semibold">{text}</span>
-      {!daemon && <span className="text-xs text-muted">step daemon off — simulated</span>}
-      <span className="ml-auto" />
-      <Chip on={pendantPresent && enableHeld} label="ENABLE" />
-    </div>
-  );
-}
-
-function Chip({ on, label }: { on: boolean; label: string }) {
-  return (
-    <span
-      className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-sm font-bold ${
-        on ? "border-ok bg-ok text-bg" : "border-border text-muted"
-      }`}
-    >
-      <span className={`h-2.5 w-2.5 rounded-full ${on ? "bg-bg" : "bg-border"}`} />
-      {label}
-    </span>
+      {!daemon && <span className="text-muted">step daemon off — simulated</span>}
+    </TestStatusBar>
   );
 }
 
@@ -333,7 +320,7 @@ function AxisCard({
       </div>
 
       {/* Set value */}
-      <div className="flex items-stretch gap-3">
+      <div className="flex items-stretch gap-4">
         <button
           type="button"
           onClick={onEdit}
@@ -349,21 +336,30 @@ function AxisCard({
             {other} · {hz > 0 ? fmtPeriod(1e6 / hz) : "—"}
           </span>
         </button>
-        <div className="flex flex-col gap-2">
-          <Segmented
+        <div className="flex w-[11rem] shrink-0 flex-col justify-between gap-2">
+          <Segmented<Unit>
+            ariaLabel="Unit"
             options={[
               { id: "hz", label: "Hz" },
               { id: "speed", label: info.speedUnit },
             ]}
             value={setting.unit}
-            onChange={(u) => onUnit(u as Unit)}
+            onChange={onUnit}
           />
-          <Segmented
-            options={[
-              { id: "-1", label: id === "a" ? "↺ −" : "◀ −" },
-              { id: "1", label: id === "a" ? "+ ↻" : "+ ▶" },
-            ]}
-            value={String(setting.dir)}
+          <Segmented<"-1" | "1">
+            ariaLabel="Direction"
+            options={
+              id === "a"
+                ? [
+                    { id: "-1", label: "−", icon: "rotateCcw" },
+                    { id: "1", label: "+", icon: "rotateCw" },
+                  ]
+                : [
+                    { id: "-1", label: "−", icon: "arrowLeft" },
+                    { id: "1", label: "+", icon: "arrowRight" },
+                  ]
+            }
+            value={setting.dir === 1 ? "1" : "-1"}
             onChange={(d) => onDir(d === "1" ? 1 : -1)}
           />
         </div>
@@ -412,33 +408,6 @@ function fmtHzExact(hz: number): string {
 function fmtSpeed(id: AxisId, v: number): string {
   if (id === "a") return v.toFixed(v >= 100 ? 0 : 1);
   return v.toFixed(v >= 100 ? 1 : 2);
-}
-
-function Segmented({
-  options,
-  value,
-  onChange,
-}: {
-  options: { id: string; label: string }[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  return (
-    <div className="flex rounded-xl border border-border bg-bg p-1">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          onClick={() => onChange(o.id)}
-          className={`min-w-20 flex-1 rounded-lg px-3 py-2 text-base font-semibold transition-colors ${
-            o.id === value ? "bg-accent text-bg" : "text-muted active:bg-surface-2"
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 // --- Visuals -----------------------------------------------------------------
@@ -546,24 +515,22 @@ function Rotor({ hz, stepsPerRev, active }: { hz: number; stepsPerRev: number; a
 function UnlockPanel({ estop, onUnlock }: { estop: boolean; onUnlock: () => void }) {
   return (
     <div className="flex h-full items-center justify-center">
-      <div className="flex w-full max-w-[44rem] flex-col gap-5 rounded-3xl border-2 border-warning bg-surface p-7">
-        <div className="flex items-center gap-4">
-          <span className="text-5xl" aria-hidden>
-            ⚠️
-          </span>
-          <div>
+      <div className="flex w-full max-w-[44rem] flex-col gap-5 rounded-3xl border-2 border-warning bg-surface p-6">
+        <div className="flex items-start gap-5">
+          <Icon name="warning" className="h-16 w-16 text-warning" strokeWidth={1.5} />
+          <div className="flex flex-col gap-2">
             <h2 className="text-2xl font-bold text-warning">Decouple the motors first</h2>
             <p className="text-base text-text">
               The motors will turn freely. Disconnect the X and A motor shafts
               (couplings / belts) from the machine before you continue.
             </p>
+            <ul className="flex list-disc flex-col gap-1 pl-6 text-sm text-muted">
+              <li>Pulses go out only while you HOLD the pendant Enable button.</li>
+              <li>Leaving this tab or pressing the E-stop locks the test again.</li>
+              <li>Afterwards X has to be homed and A zeroed again.</li>
+            </ul>
           </div>
         </div>
-        <ul className="flex list-disc flex-col gap-1 pl-8 text-sm text-muted">
-          <li>Pulses go out only while you HOLD the pendant Enable button.</li>
-          <li>Leaving this tab or pressing the E-stop locks the test again.</li>
-          <li>Afterwards X has to be homed and A zeroed again.</li>
-        </ul>
         {estop ? (
           <p className="rounded-2xl border-2 border-danger bg-danger/15 p-5 text-center text-xl font-bold text-danger">
             E-STOP pressed — release it to unlock

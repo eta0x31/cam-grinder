@@ -57,16 +57,22 @@ export function SoftwareSettings({ update }: { update: UseUpdate }) {
           </p>
         )}
       </section>
-      <div className="flex gap-3">
-        <Button variant="secondary" onClick={update.check} disabled={checking}>
-          {checking ? "Checking …" : "↻ Check for updates"}
+      <div className="flex gap-4">
+        <Button
+          variant="secondary"
+          icon={checking ? "spinner" : "refresh"}
+          onClick={update.check}
+          disabled={checking}
+        >
+          {checking ? "Checking…" : "Check for updates"}
         </Button>
         <Button
           className="ml-auto"
+          icon="download"
           onClick={update.openOffer}
           disabled={!info?.available || !info.supported}
         >
-          ⬆️ Install update
+          Install update
         </Button>
       </div>
     </div>
