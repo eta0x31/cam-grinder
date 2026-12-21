@@ -116,8 +116,17 @@ export type Axis = "x" | "a";
 export type NudgeTarget = Axis | "feed";
 /** Where a manual nudge comes from — selects the motion profile it runs with. */
 export type NudgeSource = "jog" | "handwheel";
-/** Soft = on-screen E-stop, hard = pendant E-stop (drivers lose power). */
-export type EstopKind = "soft" | "hard";
+/**
+ * Soft = on-screen E-stop, hard = pendant E-stop (drivers lose power),
+ * motor = a ClearPath reported a fault (HLFB low) during the synchronous grind.
+ */
+export type EstopKind = "soft" | "hard" | "motor";
+
+/** Axes whose drive reported a fault (motor error E-stop). */
+export interface MotorFault {
+  x: boolean;
+  a: boolean;
+}
 
 /**
  * Cam rotation direction during the grind, as seen in the machine view:
@@ -230,6 +239,11 @@ export interface MachineState {
    *    A un-zeroed); cleared only by releasing the hardware button.
    */
   estop: EstopKind | null;
+  /**
+   * With `estop === "motor"`: which drives reported the fault. Behaves like a
+   * soft E-stop (drivers stay powered, positions kept).
+   */
+  motorFault: MotorFault | null;
   /** Cam rotation direction for the grind (fixed while rotating). */
   rotationDir: RotationDir;
 }
@@ -322,6 +336,18 @@ export interface MachineController {
   /** Clear the E-stop and unlock the machine. */
   resetEstop: () => void;
   /**
+   * A drive reported a fault (HLFB low) during the synchronous grind: stop
+   * everything like a soft E-stop and remember which axis it was.
+   */
+  triggerMotorFault: (axis: Axis) => void;
+  /**
+   * Reset a motor error: optionally disable the given drives first (clears a
+   * latched ClearPath fault; their X home / A zero is lost), clear the E-stop,
+   * reset the grind and — if X is still homed — retract the wheel to the park
+   * position. The cam does not turn.
+   */
+  resetMotorError: (disableDrives: Axis[]) => void;
+  /**
    * The motors were turned without the machine (motor test, shafts
    * decoupled): X must be homed and A zeroed again.
    */
@@ -407,6 +433,9 @@ export function useMachine({
   const approaching = useRef(false);
   const complete = useRef(false);
   const estop = useRef<EstopKind | null>(null);
+  const motorFault = useRef<MotorFault | null>(null);
+  /** Retract after a motor error: X parks, the cam does NOT turn back to A 0. */
+  const faultRetract = useRef(false);
   const rotDir = useRef<RotationDir>("ccw");
 
   // --- Real step output (see the header comment) ---
@@ -486,6 +515,7 @@ export function useMachine({
     grindProgress: 0,
     etaSec: null,
     estop: null,
+    motorFault: null,
     rotationDir: "ccw",
   });
 
@@ -969,7 +999,11 @@ export function useMachine({
         xV.current = r.v;
         if (r.done) {
           rapidTarget.current = null;
-          if (retracting.current) {
+          if (retracting.current && faultRetract.current) {
+            // Motor-error retract: parked, done — the cam stays where it is.
+            faultRetract.current = false;
+            retracting.current = false;
+          } else if (retracting.current) {
             // Parked with the cam standing still: turn the cam back to exactly
             // A 0 (the nearest full turn, i.e. the shortest way) — safe now that
             // the wheel is far away. The grind completes once A is there.
@@ -1240,6 +1274,7 @@ export function useMachine({
           grindProgress,
           etaSec,
           estop: estop.current,
+          motorFault: motorFault.current,
           rotationDir: rotDir.current,
         });
       }
@@ -1594,8 +1629,10 @@ export function useMachine({
     if (estop.current === "hard") return; // already the stronger state
     // Real drives: stop the step output dead and adopt where it stopped. (The
     // hard E-stop is handled server-side: drivers are disabled directly.)
-    if (kind === "soft" && hwRef.current) void postMotion({ cmd: "halt" });
+    if (kind !== "hard" && hwRef.current) void postMotion({ cmd: "halt" });
     estop.current = kind;
+    faultRetract.current = false;
+    if (kind !== "motor") motorFault.current = null;
     rotating.current = false;
     rotSpeed.current = 0;
     autoFeed.current = false;
@@ -1624,7 +1661,45 @@ export function useMachine({
   const resetEstop = useCallback(() => {
     if (hwRef.current) void postMotion({ cmd: "resume" });
     estop.current = null;
+    motorFault.current = null;
   }, []);
+
+  const triggerMotorFault = useCallback(
+    (axis: Axis) => {
+      if (estop.current === "hard") return; // the drivers are off anyway
+      const prev = estop.current === "motor" ? motorFault.current : null;
+      if (estop.current !== "motor") triggerEstop("motor");
+      motorFault.current = { x: false, a: false, ...prev, [axis]: true };
+    },
+    [triggerEstop],
+  );
+
+  const resetMotorError = useCallback((axes: Axis[]) => {
+    if (estop.current !== "motor") return;
+    if (axes.includes("x")) {
+      if (hwRef.current) void postMotion({ cmd: "resetDrive", axis: "x" });
+      homed.current = false;
+      xHoming.current = false;
+    }
+    if (axes.includes("a")) {
+      if (hwRef.current) void postMotion({ cmd: "resetDrive", axis: "a" });
+      aZeroed.current = false;
+    }
+    resetEstop();
+    // Back to the start of the grind (fresh blank, idle card)…
+    armGrind();
+    // …and get the wheel away from the cam: straight out to the park position,
+    // no synchronized lift-off and no A move (the cam stands still).
+    if (homed.current && !xHoming.current) {
+      retracting.current = true;
+      faultRetract.current = true;
+      rapidSpeed.current = Math.min(
+        cfgOf(configRef).grind.returnHomeMmps,
+        limitsRef.current.x.program.speed,
+      );
+      rapidTarget.current = parkX(cfgOf(configRef));
+    }
+  }, [resetEstop, armGrind]);
 
   const startAccelTest = useCallback((p: AccelTestParams) => {
     if (estop.current || rotating.current || rapidTarget.current != null) return false;
@@ -1690,6 +1765,8 @@ export function useMachine({
     stopGrind,
     triggerEstop,
     resetEstop,
+    triggerMotorFault,
+    resetMotorError,
     referencesLost,
     startAccelTest,
     updateAccelTest,

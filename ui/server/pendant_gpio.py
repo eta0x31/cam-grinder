@@ -9,7 +9,13 @@ decodes) and the worklight output. Pin map: docs/pinout.md.
 Protocol (one JSON object / command per line):
 
   stdout  {"type":"state","axis":"X"|"A"|null,"mult":1|10|100,
-           "enable":bool,"estopOk":bool}      on start and on every change
+           "enable":bool,"estopOk":bool,
+           "hlfbX":bool,"hlfbA":bool,          ClearPath HLFB, high = healthy
+           "hlfbXDrops":n,"hlfbADrops":n}     filtered high->low transitions
+                                              counted since start (a short drop
+                                              is never lost, even if the line is
+                                              back high when the state is read)
+                                              on start and on every change
           {"type":"error","message":"..."}    fatal, followed by exit(1)
   stdin   light off | light on | light blink   (blink = ~1.7 Hz until changed)
 
@@ -36,6 +42,22 @@ MULT_1 = 19
 MULT_10 = 16
 MULT_100 = 26
 WORKLIGHT = 20  # output, high = on
+# ClearPath HLFB outputs: high = motor healthy, low = fault / position not held.
+# Pulled down, so a broken wire or an unpowered drive reads as a fault.
+HLFB_X = 24
+HLFB_A = 25
+HLFB_INPUTS = (HLFB_X, HLFB_A)
+# The HLFB lines are SAMPLED, not edge-triggered: noise spikes on the cables
+# (measured: ~85 000 sub-microsecond spikes/s while the drives run) kept one CPU
+# core busy with GPIO interrupts. A level only counts once it has been stable
+# for HLFB_FILTER_SAMPLES consecutive samples (1 ms apart -> a real fault must
+# last >= ~5 ms to be seen; noise spikes are ignored).
+HLFB_POLL_S = 0.001
+HLFB_FILTER_SAMPLES = int(os.environ.get("CAM_GRINDER_HLFB_FILTER_SAMPLES", "5"))
+# Changes of ONLY the HLFB fields are reported at most this often (the drop
+# counters keep counting in between); E-stop and switch changes always go out
+# immediately.
+HLFB_PUBLISH_MIN_S = 0.02
 
 SWITCH_INPUTS = (MPG_ENABLE, SELECT_X, SELECT_Y, MULT_1, MULT_10, MULT_100)
 # Timing from the machine config (Settings > Machine), passed in by pendant.ts.
@@ -78,6 +100,8 @@ def request_inputs(debounce):
             # Internal pull-down in addition to R4: an open E-stop circuit
             # (pressed / cable broken) must read low.
             ESTOP_OK: input_settings(Bias.PULL_DOWN, 2 if debounce else 0),
+            # Sampled (see HLFB_POLL_S): no edge interrupts at all.
+            HLFB_INPUTS: gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_DOWN),
         },
     )
 
@@ -102,6 +126,33 @@ def main():
         fail(f"cannot request GPIO lines on {CHIP}: {exc}")
 
     last_mult = 1
+    hlfb_drops = {HLFB_X: 0, HLFB_A: 0}
+    # Filtered level (True = healthy) and how many samples disagreed in a row.
+    hlfb_level = {}
+    hlfb_streak = {HLFB_X: 0, HLFB_A: 0}
+    next_poll = time.monotonic()
+
+    def poll_hlfb():
+        """Sample the HLFB lines; True if a filtered level changed."""
+        changed = False
+        for off in HLFB_INPUTS:
+            raw = inputs.get_value(off) == Value.ACTIVE
+            if off not in hlfb_level:
+                hlfb_level[off] = raw  # start-up: take it as is
+                continue
+            if raw == hlfb_level[off]:
+                hlfb_streak[off] = 0
+                continue
+            hlfb_streak[off] += 1
+            if hlfb_streak[off] >= HLFB_FILTER_SAMPLES:
+                hlfb_level[off] = raw
+                hlfb_streak[off] = 0
+                if not raw:
+                    hlfb_drops[off] += 1
+                changed = True
+        return changed
+
+    poll_hlfb()
     last_state = None
     # Debounced axis selector: reported value, and a candidate waiting to settle.
     axis = None
@@ -143,14 +194,30 @@ def main():
             "mult": last_mult,
             "enable": active(MPG_ENABLE),
             "estopOk": inputs.get_value(ESTOP_OK) == Value.ACTIVE,
+            "hlfbX": hlfb_level[HLFB_X],
+            "hlfbA": hlfb_level[HLFB_A],
+            "hlfbXDrops": hlfb_drops[HLFB_X],
+            "hlfbADrops": hlfb_drops[HLFB_A],
         }
 
+    last_publish = 0.0
+    publish_deadline = None
+
     def publish():
-        nonlocal last_state
+        nonlocal last_state, last_publish, publish_deadline
         state = read_state()
-        if state != last_state:
-            last_state = state
-            out(state)
+        if state == last_state:
+            publish_deadline = None
+            return
+        now = time.monotonic()
+        hlfb_only = last_state is not None and all(
+            state[k] == last_state[k] for k in state if not k.startswith("hlfb")
+        )
+        if hlfb_only and now - last_publish < HLFB_PUBLISH_MIN_S:
+            publish_deadline = last_publish + HLFB_PUBLISH_MIN_S
+            return
+        last_state, last_publish, publish_deadline = state, now, None
+        out(state)
 
     light_mode = "off"
     light_on = False
@@ -166,11 +233,13 @@ def main():
     stdin_buf = b""
 
     while True:
-        deadlines = []
+        deadlines = [next_poll]
         if light_mode == "blink":
             deadlines.append(next_toggle)
         if pending_deadline is not None:
             deadlines.append(pending_deadline)
+        if publish_deadline is not None:
+            deadlines.append(publish_deadline)
         timeout = max(0.0, min(deadlines) - time.monotonic()) if deadlines else None
         ready, _, _ = select.select([inputs.fd, stdin_fd], [], [], timeout)
 
@@ -198,6 +267,16 @@ def main():
 
         if pending_deadline is not None and time.monotonic() >= pending_deadline:
             publish()  # axis selector settled
+
+        now = time.monotonic()
+        if now >= next_poll:
+            # Every ~1 ms; after a stall no catch-up burst.
+            next_poll = now + HLFB_POLL_S
+            if poll_hlfb():
+                publish()
+
+        if publish_deadline is not None and time.monotonic() >= publish_deadline:
+            publish()  # throttled HLFB change
 
         if light_mode == "blink" and time.monotonic() >= next_toggle:
             set_light(not light_on)

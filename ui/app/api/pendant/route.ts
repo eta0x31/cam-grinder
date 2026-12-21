@@ -7,7 +7,7 @@ import { pendantHub } from "@/lib/server/pendant";
  *   POST {"action":"limit"}   a handwheel detent was blocked by a soft limit
  *                             -> the worklight blinks briefly
  *   POST {"action":"simulate","axis":"X"|"A"|null,"multiplier":1|10|100,
- *         "estopOk":true,"enable":true}
+ *         "estopOk":true,"enable":true,"hlfbX":false,"hlfbA":true}
  *                             dev only, without hardware: fake the switches
  *   POST {"action":"detents","delta":5}
  *                             dev only, without hardware: fake handwheel detents
@@ -42,6 +42,8 @@ export async function POST(request: Request) {
     }
     if (typeof body.estopOk === "boolean") patch.estopOk = body.estopOk;
     if (typeof body.enable === "boolean") patch.enable = body.enable;
+    if (typeof body.hlfbX === "boolean") patch.hlfbX = body.hlfbX;
+    if (typeof body.hlfbA === "boolean") patch.hlfbA = body.hlfbA;
     const ok = pendantHub.simulate(patch);
     return ok
       ? Response.json({ ok: true })

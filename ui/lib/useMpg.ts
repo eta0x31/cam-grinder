@@ -24,6 +24,12 @@ export interface PendantInfo {
   estopOk: boolean;
   /** Enable (momentary) button currently held. */
   enable: boolean;
+  /** ClearPath HLFB: true = motor healthy. */
+  hlfbX: boolean;
+  hlfbA: boolean;
+  /** Falling HLFB edges since the helper started (short drops included). */
+  hlfbXDrops: number;
+  hlfbADrops: number;
   /** Worklight command: off / on / blink. */
   light: "off" | "on" | "blink";
 }
@@ -36,6 +42,10 @@ const INITIAL: PendantInfo = {
   multiplier: 1,
   estopOk: true,
   enable: false,
+  hlfbX: true,
+  hlfbA: true,
+  hlfbXDrops: 0,
+  hlfbADrops: 0,
   light: "off",
 };
 
@@ -170,6 +180,10 @@ function acquire() {
         multiplier: p.multiplier === 10 || p.multiplier === 100 ? p.multiplier : 1,
         estopOk: p.estopOk !== false,
         enable: p.enable === true,
+        hlfbX: p.hlfbX !== false,
+        hlfbA: p.hlfbA !== false,
+        hlfbXDrops: Number(p.hlfbXDrops) || 0,
+        hlfbADrops: Number(p.hlfbADrops) || 0,
         light: p.light === "on" || p.light === "blink" ? p.light : "off",
       });
     }
@@ -272,6 +286,8 @@ export function simulatePendant(patch: {
   multiplier?: PendantMultiplier;
   estopOk?: boolean;
   enable?: boolean;
+  hlfbX?: boolean;
+  hlfbA?: boolean;
 }) {
   void fetch("/api/pendant", {
     method: "POST",
@@ -309,6 +325,7 @@ export function useMotion(onEvent?: (e: MotionEvent) => void): MotionInfo {
 export function postMotion(
   body:
     | { cmd: "homeX" | "halt" | "resume" }
+    | { cmd: "resetDrive"; axis: "x" | "a" }
     | { sp: [number, number, number][] }
     | { test: { armed: boolean; xHz: number; aHz: number } }
     | { limits: { axis: "x" | "a"; speed?: number; accel?: number; reset?: boolean } },

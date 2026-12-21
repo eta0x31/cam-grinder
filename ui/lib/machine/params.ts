@@ -128,7 +128,7 @@ export const PARAM_SECTIONS: ParamSection[] = [
       },
       {
         label: "Home position → dressing diamond",
-        hint: "Derived; editing it moves the home position",
+        hint: "Editing it moves the home position",
         unit: "mm",
         kind: "number",
         min: 0,

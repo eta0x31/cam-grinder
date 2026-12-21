@@ -28,6 +28,8 @@ COM is on **3V3**, so these inputs use the internal **pull-down** and read
 | 19 | 35 | Multiplier x1 | in | pull-down | high = selected | pendant x1 (G7) |
 | 16 | 36 | Multiplier x10 | in | pull-down | high = selected | pendant x10 (G8) |
 | 26 | 37 | Multiplier x100 | in | pull-down | high = selected | pendant x100 (G9) |
+| 24 | 18 | X HLFB | in | pull-down | **high = motor healthy**, low = fault / position not held | ClearPath X HLFB output (wired 2026-12-21) |
+| 25 | 22 | A HLFB | in | pull-down | **high = motor healthy**, low = fault / position not held | ClearPath A HLFB output (wired 2026-12-21) |
 | 20 | 38 | Worklight | out | – | high = light on | BC337 base via 1 kΩ, switches LED− (G11) |
 | 17 | 11 | X STEP | out | – | pulse | U1 A3 → B3 → S3 |
 | 27 | 13 | X DIR | out | – | see §3 | U1 A2 → B2 → S2 |
@@ -40,7 +42,8 @@ Power pins in use: 1 and 17 (3V3), 2 and 4 (5V), 6, 9 and 39 (GND).
 
 Free GPIOs for later, such as the X home / end-stop switch: **GPIO21 (pin 40)**,
 GPIO7 (26), GPIO8 (24), GPIO2/3 (3/5, I²C1), GPIO14/15 (8/10, UART),
-GPIO18 (12), GPIO23/24/25 (16/18/22).
+GPIO18 (12), GPIO23 (16) — something is reported to be wired there already,
+check before use.
 
 ### Mapping rules
 
@@ -159,13 +162,21 @@ sudo evtest                                             # rotary@5 -> REL_X per 
 | Pins | Owner | Notes |
 |---|---|---|
 | GPIO5/6 (encoder) | kernel `rotary-encoder` overlay → `ui/lib/server/mpg.ts` | `deploy/setup.sh` adds `dtoverlay=rotary-encoder,pin_a=5,pin_b=6,relative_axis=1,steps-per-period=1` and a udev rule so libinput ignores the device. One `REL_X` ±1 per detent on `/dev/input/by-path/platform-rotary@5-event`. |
-| GPIO0/4/12/13/16/19/26 (pendant inputs), GPIO20 (worklight) | `ui/server/pendant_gpio.py` (python3-libgpiod v2) → `ui/lib/server/pendant.ts` | Edge events + debounce (axis selector 200 ms). State is streamed on `/api/mpg`. Worklight on while the selector is on X/A, blinks while handwheel detents hit a soft limit. |
+| GPIO0/4/12/13/16/19/26 (pendant inputs), GPIO24/25 (HLFB), GPIO20 (worklight) | `ui/server/pendant_gpio.py` (python3-libgpiod v2) → `ui/lib/server/pendant.ts` | Edge events + debounce (axis selector 200 ms). State is streamed on `/api/mpg`. Worklight on while the selector is on X/A, blinks while handwheel detents hit a soft limit. |
 | GPIO9/10/11/17/22/27 (step/dir/enable) | `ui/server/motiond/` (C, RP1 PIO via `libpio`) → `ui/lib/server/motion.ts` | One PIO state machine plays a timed pin-state stream for both axes. Setpoints are buffered for `bufferMs`, interpolated, limited to the hard axis limits and replayed hardware-timed. |
 
 **E-stop.** *Soft* (on-screen button): all motion stops, drivers stay powered,
 positions are kept, reset on screen. *Hard* (pendant, GPIO4 low): also shown on
 screen but cannot be reset there; drivers lose power, so X is un-homed and A
 un-zeroed. Releasing the button clears it and jumps to the setup tab.
+
+**Motor error (HLFB).** Monitored only while the cam turns synchronously. A
+low HLFB line, or a drop that is already over (the helper counts falling
+edges), stops everything like a soft E-stop and shows *MOTOR ERROR* with the
+axis. If the line is back high, *Reset* continues (positions kept). If it stays
+low, the drive is in shutdown: *Disable … drive & re-home* toggles EN off
+(X stays off until *Home X*, A is re-enabled after 0.5 s) and the axis has to be
+homed / zeroed again. The HLFB inputs have no debounce.
 
 **Enable policy.** A is enabled at start, disabled while the hardware E-stop is
 pressed and re-enabled on release. X stays disabled until *Home X*: EN goes

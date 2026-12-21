@@ -8,6 +8,9 @@ import { motionHub } from "@/lib/server/motion";
  *   POST {"cmd":"homeX"}        enable X; the ClearPath drive homes itself
  *   POST {"cmd":"halt"}         soft E-stop: stop dead, report position
  *   POST {"cmd":"resume"}       accept setpoints again after a halt
+ *   POST {"cmd":"resetDrive","axis":"x"|"a"}
+ *                               motor error: disable the drive to clear its
+ *                               fault (X stays off until Home X, A comes back)
  *   POST {"limits":{"axis":"x","speed":50,"accel":800}}   acceleration test:
  *                               raise the daemon's limits for one axis
  *   POST {"limits":{"axis":"x","reset":true}}             back to config.yaml
@@ -71,6 +74,12 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     case "resume":
       motionHub.resume();
+      return Response.json({ ok: true });
+    case "resetDrive":
+      if (body.axis !== "x" && body.axis !== "a") {
+        return Response.json({ error: "invalid axis" }, { status: 400 });
+      }
+      motionHub.resetDrive(body.axis);
       return Response.json({ ok: true });
   }
   return Response.json({ error: "unknown command" }, { status: 400 });

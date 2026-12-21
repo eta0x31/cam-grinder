@@ -38,6 +38,15 @@ export interface PendantState {
   enable: boolean;
   /** E-stop circuit closed (GPIO4 high). false = E-stop pressed / cable broken. */
   estopOk: boolean;
+  /** ClearPath HLFB lines (GPIO24 / 25): true = motor healthy (high). */
+  hlfbX: boolean;
+  hlfbA: boolean;
+  /**
+   * Falling HLFB edges counted by the helper. A short fault may already be over
+   * when the state is read; the counter still shows that it happened.
+   */
+  hlfbXDrops: number;
+  hlfbADrops: number;
   /** Current worklight command. */
   light: LightMode;
   /** Why the hardware is unavailable, if it is. */
@@ -65,6 +74,10 @@ const ABSENT: PendantState = {
   multiplier: 1,
   enable: false,
   estopOk: true,
+  hlfbX: true,
+  hlfbA: true,
+  hlfbXDrops: 0,
+  hlfbADrops: 0,
   light: "off",
   error: null,
 };
@@ -106,13 +119,51 @@ class PendantHub {
 
   /** Dev only: fake switch positions while no hardware is present. */
   simulate(
-    patch: Partial<Pick<PendantState, "axis" | "multiplier" | "estopOk" | "enable">>,
+    patch: Partial<
+      Pick<PendantState, "axis" | "multiplier" | "estopOk" | "enable" | "hlfbX" | "hlfbA">
+    >,
   ) {
     if (process.env.NODE_ENV === "production") return false;
     if (this.state.present && !this.state.simulated) return false;
-    this.set({ ...patch, present: true, simulated: true });
+    const s = this.state;
+    const drops = {
+      hlfbXDrops: s.hlfbXDrops + (patch.hlfbX === false && s.hlfbX ? 1 : 0),
+      hlfbADrops: s.hlfbADrops + (patch.hlfbA === false && s.hlfbA ? 1 : 0),
+    };
+    this.set({ ...patch, ...drops, present: true, simulated: true });
     this.updateLight();
     return true;
+  }
+
+  /** Per axis: drop count and time of the last HLFB log line. */
+  private hlfbLog = { X: { drops: 0, at: 0 }, A: { drops: 0, at: 0 } };
+
+  /**
+   * Log HLFB level changes and drops — at most once per second per axis, a
+   * chattering line would otherwise flood the journal.
+   */
+  private logHlfb(msg: Record<string, unknown>, firstState: boolean) {
+    const now = Date.now();
+    for (const ax of ["X", "A"] as const) {
+      const ok = msg[`hlfb${ax}`] !== false;
+      const drops = Number(msg[`hlfb${ax}Drops`]) || 0;
+      const log = this.hlfbLog[ax];
+      if (firstState) {
+        log.drops = drops;
+        log.at = now;
+        console.log(`[pendant] HLFB ${ax} ${ok ? "high (healthy)" : "LOW (fault)"}`);
+        continue;
+      }
+      const changed = drops !== log.drops || ok !== this.state[`hlfb${ax}`];
+      if (!changed || now - log.at < 1000) continue;
+      const n = Math.max(0, drops - log.drops);
+      console.log(
+        `[pendant] HLFB ${ax} ${ok ? "high (healthy)" : "LOW (fault)"}` +
+          (n ? `, ${n} drop${n === 1 ? "" : "s"} in ${((now - log.at) / 1000).toFixed(1)} s` : ""),
+      );
+      log.drops = drops;
+      log.at = now;
+    }
   }
 
   private set(patch: Partial<PendantState>) {
@@ -203,6 +254,7 @@ class PendantHub {
         if (firstState || estopOk !== this.state.estopOk) {
           console.log(`[pendant] E-stop ${estopOk ? "released (OK)" : "PRESSED"}`);
         }
+        this.logHlfb(msg, firstState);
         this.set({
           present: true,
           simulated: false,
@@ -210,6 +262,10 @@ class PendantHub {
           multiplier: msg.mult === 10 || msg.mult === 100 ? msg.mult : 1,
           enable: msg.enable === true,
           estopOk,
+          hlfbX: msg.hlfbX !== false,
+          hlfbA: msg.hlfbA !== false,
+          hlfbXDrops: Number(msg.hlfbXDrops) || 0,
+          hlfbADrops: Number(msg.hlfbADrops) || 0,
           error: null,
         });
         // A fresh helper starts with the light off: resend the command.

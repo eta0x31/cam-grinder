@@ -92,6 +92,8 @@ const ABSENT: MotionState = {
   test: { armed: false, running: false, xHz: 0, aHz: 0 },
 };
 
+/** Enable gap when a drive is reset after a motor error. */
+const DRIVE_RESET_GAP_MS = 500;
 /** Highest test step rate: minimum period = 2 x 2.5 µs pulse (motiond). */
 export const TEST_MAX_HZ = 200_000;
 /** The test disarms when the UI stops sending its heartbeat for this long. */
@@ -160,6 +162,21 @@ class MotionHub {
 
   halt() {
     this.send("halt");
+  }
+
+  /**
+   * Clear a latched ClearPath fault (motor error): the drive only leaves its
+   * shutdown state after a disable. X stays disabled — it is re-enabled by
+   * "Home X", which also homes it. A is enabled again after a short gap.
+   */
+  resetDrive(axis: "x" | "a") {
+    console.log(`[motion] resetting ${axis.toUpperCase()} drive after a motor error`);
+    this.send(`enable ${axis} 0`);
+    if (axis === "a") {
+      setTimeout(() => {
+        if (!this.hwEstop) this.send("enable a 1");
+      }, DRIVE_RESET_GAP_MS);
+    }
   }
 
   /**
