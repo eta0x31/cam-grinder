@@ -220,21 +220,6 @@ export const PARAM_SECTIONS: ParamSection[] = [
     title: "Homing",
     params: [
       {
-        key: "returnHomeSpeed",
-        path: "grind.returnHomeMmps",
-        label: "Return-to-home speed",
-        hint: "Linear move back to the park position after a grind",
-        unit: "mm/s",
-        kind: "number",
-        min: 0,
-        minExclusive: true,
-        default: 40,
-        note: (c) =>
-          c.grind.returnHomeMmps > programX(c)
-            ? `capped at ${fmt(programX(c))} mm/s (program)`
-            : null,
-      },
-      {
         key: "parkClearance",
         path: "grind.parkClearanceMm",
         label: "Park clearance",
@@ -317,7 +302,7 @@ export const PARAM_SECTIONS: ParamSection[] = [
         key: "finishAllowance",
         path: "grind.finishAllowanceMm",
         label: "Finishing allowance",
-        hint: "Uniform stock left by roughing, removed by the finishing passes",
+        hint: "Material offset where roughing ends and the finishing cut begins (uniform stock left for it)",
         unit: "mm",
         kind: "number",
         min: 0,
@@ -325,15 +310,13 @@ export const PARAM_SECTIONS: ParamSection[] = [
         default: 1,
       },
       {
-        key: "approachSpeed",
-        path: "grind.approachMmps",
-        label: "Approach speed",
-        hint: "Wheel travel to the synchronized position at rotation start",
-        unit: "mm/s",
-        kind: "number",
-        min: 0,
-        minExclusive: true,
-        default: 20,
+        key: "pauseBeforeFinish",
+        path: "grind.pauseBeforeFinish",
+        label: "Pause before finishing",
+        hint: "Auto feed pauses when the material offset reaches the finishing allowance — set rpm / infeed for the finishing cut, then resume",
+        kind: "bool",
+        default: 1,
+        boolLabels: ["Off", "On"],
       },
       {
         key: "approachSafeDistance",
@@ -485,10 +468,6 @@ function stepCapNote(c: MachineConfig, axis: "x" | "a", unit: string): string | 
   return c.axes[axis].maxSpeed > cap
     ? `capped at ${fmt(cap)} ${unit} (max step rate 190 kHz)`
     : null;
-}
-
-function programX(c: MachineConfig): number {
-  return (effSpeed(c, "x") * c.profiles.program.speedPct) / 100;
 }
 
 function round6(v: number): number {

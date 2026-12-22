@@ -18,7 +18,10 @@ export interface MotionProfile {
 
 /** Which motions get their own profile. */
 export interface MotionProfiles {
-  /** Automatic moves of the program: homing, go-to-position, approach, retract. */
+  /**
+   * Automatic moves of the program: homing, go-to-position, the approach to
+   * the grind position, retract / park and the turn back to A 0.
+   */
   program: MotionProfile;
   /** Manual jogging with the on-screen −/+ buttons (tap and hold). */
   jog: MotionProfile;
@@ -62,8 +65,6 @@ export interface MachineConfig {
 
 /** Grind sequence parameters (see lib/machine/useMachine.ts). */
 export interface GrindProcess {
-  /** Speed (mm/s) of the wheel to the synchronized grind position at rotation start. */
-  approachMmps: number;
   /**
    * Safety distance (mm): the start-rotation approach stops this far before
    * the nominal blank (nose + finishing allowance), so oversized raw stock is
@@ -77,8 +78,6 @@ export interface GrindProcess {
   retractLiftSec: number;
   /** Stop & retract phase 1: lift-off distance (mm) before the cam brakes. */
   retractLiftMm: number;
-  /** Stop & retract phase 3: speed (mm/s) back to the park position. */
-  returnHomeMmps: number;
   /**
    * Stop & retract phase 3: the wheel parks this far (mm) in front of the end
    * stop instead of driving back onto it — the drive must never press against
@@ -87,6 +86,11 @@ export interface GrindProcess {
   parkClearanceMm: number;
   /** Uniform roughing allowance (mm) left before the finishing phase. */
   finishAllowanceMm: number;
+  /**
+   * Pause the auto feed when the material offset reaches the finishing
+   * allowance, so rpm / infeed can be set for the finishing cut.
+   */
+  pauseBeforeFinish: boolean;
   /** Rotation speed (rpm) preset at start-up. */
   defaultRpm: number;
   /** Infeed per revolution (1/100 mm) preset at start-up. */

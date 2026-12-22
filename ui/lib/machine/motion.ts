@@ -36,17 +36,17 @@ export const PROFILE_INFO: Record<
 > = {
   program: {
     label: "Program moves",
-    hint: "Homing, go-to position, approach & retract — caps every automatic move",
+    hint: "Homing, go-to position, approach to the cam, retract & park, turn back to A 0",
     axes: ["x", "a"],
   },
   jog: {
     label: "Jog buttons",
-    hint: "−/+ buttons: tap steps and press-and-hold (ramps up to this speed)",
+    hint: "−/+ buttons incl. Feed X: tap steps and press-and-hold (ramps up to this speed)",
     axes: ["x", "a"],
   },
   handwheel: {
     label: "Handwheel",
-    hint: "MPG pendant — turning faster than this is smoothed out",
+    hint: "MPG pendant incl. Feed X — turning faster than this is smoothed out",
     axes: ["x", "a"],
   },
   rotation: {

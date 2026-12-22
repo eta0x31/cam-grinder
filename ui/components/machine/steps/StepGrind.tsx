@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { XAxisGraph } from "@/components/machine/XAxisGraph";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { Numpad } from "@/components/ui/Numpad";
 import { Segmented } from "@/components/ui/Segmented";
 import type {
   MachineController,
@@ -45,7 +46,9 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
     stopGrind,
     armGrind,
     setRotationDir,
+    setOffset,
   } = machine;
+  const [offsetEdit, setOffsetEdit] = useState(false);
 
   // Arm the stock / position once when the tab is first opened.
   const armed = useRef(false);
@@ -71,6 +74,10 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
 
   const synchronized = state.rotating;
   const showOffset = state.wheelRadiusMm != null && synchronized;
+  // A typed offset moves the wheel (program profile); not while it retracts,
+  // still approaches, or once the final size is reached.
+  const offsetEditable =
+    showOffset && !state.retracting && !state.approaching && !state.atFinalSize;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -166,16 +173,38 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
       {/* Live readouts, pinned to the bottom of the card */}
       <div className="mt-auto flex flex-col gap-3 pt-2">
         {showOffset && (
-          <div className="flex items-baseline justify-between rounded-xl bg-surface-2 px-4 py-2.5">
+          <button
+            type="button"
+            disabled={!offsetEditable}
+            onClick={() => setOffsetEdit(true)}
+            className="flex items-baseline justify-between rounded-xl bg-surface-2 px-4 py-2.5 text-left transition-colors active:bg-bg"
+          >
             <span className="text-sm text-muted">Material offset</span>
             <span className="font-mono text-base tabular-nums">
               {state.offsetMm.toFixed(3)}{" "}
               <span className="text-sm text-muted">mm</span>
             </span>
-          </div>
+          </button>
         )}
         {synchronized && <XAxisGraph machine={machine} />}
       </div>
+
+      {offsetEdit && (
+        <Numpad
+          title="Material offset"
+          unit="mm"
+          initialValue={Number(state.offsetMm.toFixed(3))}
+          onCancel={() => setOffsetEdit(false)}
+          onConfirm={(v) => {
+            setOffset(Math.max(0, v));
+            setOffsetEdit(false);
+          }}
+        >
+          {state.autoFeed && (
+            <p className="text-sm text-muted">The auto feed pauses; the wheel moves to the new offset.</p>
+          )}
+        </Numpad>
+      )}
     </div>
   );
 }
@@ -211,12 +240,16 @@ function GrindProgressCard({ state }: { state: MachineState }) {
       ? `Finishing passes: ${state.finishingPasses}`
       : state.autoFeed
         ? "Grinding…"
-        : "Auto feed paused";
+        : state.pausedForFinish
+          ? "Roughing done — paused"
+          : "Auto feed paused";
   const status = finished
     ? "At final size — press Enable once the wheel stops cutting"
     : state.autoFeed
       ? "Automatic infeed"
-      : "Play or Enable starts the infeed";
+      : state.pausedForFinish
+        ? "Set rpm / infeed for the finish cut, then Play or Enable"
+        : "Play or Enable starts the infeed";
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-2 p-4">

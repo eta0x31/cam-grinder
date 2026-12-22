@@ -6,6 +6,9 @@ import { pendantHub } from "@/lib/server/pendant";
  *
  *   POST {"action":"limit"}   a handwheel detent was blocked by a soft limit
  *                             -> the worklight blinks briefly
+ *   POST {"action":"lock","locked":true}
+ *                             the UI latched / cleared a soft or motor-error
+ *                             E-stop -> the worklight is off while locked
  *   POST {"action":"simulate","axis":"X"|"A"|null,"multiplier":1|10|100,
  *         "estopOk":true,"enable":true,"hlfbX":false,"hlfbA":true}
  *                             dev only, without hardware: fake the switches
@@ -22,6 +25,11 @@ export async function POST(request: Request) {
 
   if (body.action === "limit") {
     pendantHub.limitHit();
+    return Response.json({ ok: true });
+  }
+
+  if (body.action === "lock" && typeof body.locked === "boolean") {
+    pendantHub.setLocked(body.locked);
     return Response.json({ ok: true });
   }
 

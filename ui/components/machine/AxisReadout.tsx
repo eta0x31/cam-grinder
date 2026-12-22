@@ -254,6 +254,16 @@ export function AxisReadout({
         value: fmt(state.offsetMm, 3),
         ...jog("feed", Math.min(limits.feedJogMax, limits.x.jog.speed)),
         jogDisabled: state.retracting || state.complete,
+        onEdit:
+          state.retracting || state.complete
+            ? undefined
+            : () =>
+                setEdit({
+                  title: "Feed X — material offset",
+                  unit: "mm",
+                  value: Number(state.offsetMm.toFixed(3)),
+                  apply: (v) => machine.setOffset(Math.max(0, v)),
+                }),
       });
       rows.push(rpmRow);
     } else {

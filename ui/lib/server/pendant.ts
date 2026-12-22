@@ -12,8 +12,11 @@ import { createInterface } from "node:readline";
  * worklight from stdin commands. The encoder itself is handled separately by
  * the kernel (see mpg.ts). Pin map: docs/pinout.md.
  *
- * Worklight rules (decided here, so they work without a browser too):
- *  - on while the handwheel is active (axis selector on X or Y/A),
+ * Worklight rules (decided here, so they work without a browser too): the
+ * light signals "the machine can be moved".
+ *  - off while an E-stop is active: the pendant E-stop (read here) or the
+ *    on-screen / motor-error E-stop the UI reports via {@link PendantHub.setLocked},
+ *  - otherwise on while the handwheel is active (axis selector on X or Y/A),
  *  - blinks while the handwheel keeps hitting a soft limit (the UI reports
  *    each blocked detent via {@link PendantHub.limitHit}); back to steady once
  *    no limit hit arrived for {@link LIMIT_HOLD_MS},
@@ -92,6 +95,8 @@ class PendantHub {
   private limitActive = false;
   private started = false;
   private settings: PendantSettings | null = null;
+  /** The UI reports a latched soft / motor-error E-stop. */
+  private locked = false;
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -114,6 +119,16 @@ class PendantHub {
       this.limitActive = false;
       this.updateLight();
     }, this.settings?.limitBlinkHoldMs ?? 1500);
+    this.updateLight();
+  }
+
+  /**
+   * The UI latched (true) or cleared (false) an on-screen or motor-error
+   * E-stop: the machine cannot be moved, so the worklight goes off.
+   */
+  setLocked(locked: boolean) {
+    if (locked === this.locked) return;
+    this.locked = locked;
     this.updateLight();
   }
 
@@ -173,7 +188,7 @@ class PendantHub {
 
   private updateLight() {
     const s = this.state;
-    const active = s.present && s.axis != null;
+    const active = s.present && s.axis != null && s.estopOk && !this.locked;
     const light: LightMode = !active
       ? "off"
       : this.settings?.blinkOnLimit && this.limitActive

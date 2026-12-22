@@ -280,6 +280,18 @@ export function reportLimitHit() {
   }).catch(() => {});
 }
 
+/**
+ * Tell the server whether a soft / motor-error E-stop is latched: the worklight
+ * ("machine can be moved") is off while it is.
+ */
+export function reportMachineLocked(locked: boolean) {
+  void fetch("/api/pendant", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "lock", locked }),
+  }).catch(() => {});
+}
+
 /** Dev only: fake the pendant switches while no hardware is connected. */
 export function simulatePendant(patch: {
   axis?: PendantAxis;

@@ -16,7 +16,7 @@ import { useMachine, type EstopKind, type MotorFault } from "@/lib/machine/useMa
 import { buildProfile, type CamProfile } from "@/lib/profile";
 import type { GrindSettings } from "@/lib/types";
 import { useConfig } from "@/lib/useConfig";
-import { usePendant, type PendantInfo } from "@/lib/useMpg";
+import { reportMachineLocked, usePendant, type PendantInfo } from "@/lib/useMpg";
 import { useUpdate } from "@/lib/useUpdate";
 
 /** Until the machine config is loaded (then: its start-up default). */
@@ -84,6 +84,13 @@ export default function Home() {
     hwEstopWas.current = hwEstop;
   }, [hwEstop, triggerEstop, resetEstop]);
   const estopActive = state.estop != null;
+  // Worklight = "the machine can be moved": off during every E-stop. The
+  // pendant E-stop is seen by the server itself; soft / motor-error E-stops
+  // are reported (again whenever the pendant link comes back, e.g. after a
+  // server restart).
+  useEffect(() => {
+    reportMachineLocked(estopActive);
+  }, [estopActive, pendant.present]);
 
   // Motor monitoring (ClearPath HLFB, high = healthy) — active only during the
   // synchronous grind. A drop (even one that is already over: the helper

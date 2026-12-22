@@ -59,7 +59,10 @@ import { defaultConfig } from "./params";
  * machine config, scaled by the motion profile of the kind of move (program,
  * jog buttons, handwheel, grind rotation) — see `motion.ts`. Point-to-point
  * moves run trapezoidal profiles; released jogs decelerate instead of stopping
- * dead. The X axis is NOT acceleration-limited while it is synchronized to the
+ * dead. EVERY move has an acceleration and a deceleration ramp — including the
+ * approach to the grind position, Feed X / typed material offsets (they move
+ * the synchronized X axis) and a stop in the middle of a move; only the
+ * E-stops (soft, hard, motor error) stop dead. The X axis is NOT acceleration-limited while it is synchronized to the
  * rotating cam: there the profile dictates X — instead the ROTATION SPEED is
  * capped so the profile can never demand more X speed / acceleration than the
  * axis limits allow (`syncMaxRpm`), and the live graph shows the actual X speed
@@ -83,12 +86,18 @@ import { defaultConfig } from "./params";
  * staying SYNCHRONIZED (the nose can never run into it) — but X only ever
  * moves OUT: it follows the rising profile and holds where it falls away,
  * (2) the cam brakes as hard as the A axis — and the still-synchronized X
- * axis — allow (X still only moving out), (3) X moves linearly at `returnHomeMmps`
- * (capped by the program speed) to the park position `parkClearanceMm` before
- * the end stop — X stays homed, the next cam can start right away, (4) the cam
- * turns back to exactly A 0 (shortest way) at the A program speed. At rotation start the wheel
- * travels to the synchronized position at `approachMmps` — clearly faster than
- * the profile's own X velocity, so it catches up and locks on.
+ * axis — allow (X still only moving out), (3) X moves linearly with the
+ * program profile to the park position `parkClearanceMm` before the end stop
+ * — X stays homed, the next cam can start right away, (4) the cam turns back
+ * to exactly A 0 (shortest way) with the A program profile. At rotation start
+ * the wheel travels to the synchronized position with the same X program
+ * profile (trapezoidal: ramp up, cruise, ramp down) and locks on once there.
+ * A stop while X is still moving IN (approach, Feed X, falling flank) first
+ * brakes that motion at the program deceleration.
+ *
+ * Optional pause before finishing (`grind.pauseBeforeFinish`): the auto feed
+ * pauses exactly at the finishing allowance so the operator can set rpm /
+ * infeed for the finishing cut, then resumes it.
  */
 const FALLBACK_CONFIG = defaultConfig();
 
@@ -196,6 +205,11 @@ export interface MachineState {
   /** Final dimension reached (offset hit 0). */
   atFinalSize: boolean;
   /**
+   * The auto feed paused itself at the finishing allowance (roughing done) —
+   * set rpm / infeed for the finishing cut and resume. Cleared on resume.
+   */
+  pausedForFinish: boolean;
+  /**
    * Finishing (spark-out) revolutions completed at final size. Open-ended: the
    * operator ends the grind by ear (Enable / Stop & retract) once the wheel no
    * longer removes material.
@@ -285,9 +299,8 @@ export interface MachineController {
   setAZero: () => void;
   /** Arm the grind: reset the stock and position the wheel just off the blank. */
   armGrind: () => void;
-  /** Start / stop cam rotation (the wheel follows the profile while rotating). */
+  /** Start cam rotation (the wheel follows the profile while rotating). */
   startRotation: () => void;
-  pauseRotation: () => void;
   /** Set rotation speed (rpm), clamped to the rotation-profile maximum. */
   setRpm: (rpm: number) => void;
   /** Choose the cam rotation direction; ignored while the cam rotates. */
@@ -301,6 +314,13 @@ export interface MachineController {
    * xMinMm..xEndStopMm, feed offset below 0).
    */
   nudge: (target: NudgeTarget, amount: number, source: NudgeSource) => boolean;
+  /**
+   * Set the material offset (mm above final size) to a typed value while the
+   * cam turns synchronized (approach or auto-feed stage, not at final size).
+   * The wheel moves there with the X program profile; a running auto feed is
+   * paused first.
+   */
+  setOffset: (mm: number) => void;
   /**
    * Confirm the approach: leave the manual Feed X stage and enter the auto-feed
    * stage, with the infeed paused.
@@ -396,6 +416,15 @@ export function useMachine({
   const aRad = useRef(0);
   const wheelRadius = useRef<number | null>(null);
   const offset = useRef(0);
+  // Commanded offset of a manual Feed X move / typed value (null = none), the
+  // kinematics it runs with, and the current offset velocity (mm/s, negative
+  // = infeed). The offset moves the synchronized X axis 1:1, so it is ramped
+  // like any other X move.
+  const offsetTarget = useRef<number | null>(null);
+  const offsetKin = useRef<Kinematics>({ speed: 1, accel: 1 });
+  const feedV = useRef(0);
+  // The auto feed paused itself at the finishing allowance.
+  const pausedForFinish = useRef(false);
   // Offset captured when auto-feed is engaged — the total amount to grind, used
   // to report progress as the offset is fed down to final size.
   const autoFeedStartOffset = useRef(0);
@@ -427,6 +456,11 @@ export function useMachine({
   const retractT = useRef(0);
   // How far (mm) the wheel has been lifted off the ground surface in phase 1.
   const retractLift = useRef(0);
+  // Retract: the X position held by the "only out" ratchet, and the inward
+  // velocity (mm/s, <= 0) X still had when the stop came — braked at the
+  // program deceleration instead of stopping dead.
+  const holdX = useRef(0);
+  const holdV = useRef(0);
   // Phase 2 of the retract: the cam brakes to a stop, X still synchronized.
   const braking = useRef(false);
   // Wheel is still travelling (constant speed) to the synchronized position.
@@ -504,6 +538,7 @@ export function useMachine({
     autoFeed: false,
     offsetMm: 0,
     atFinalSize: false,
+    pausedForFinish: false,
     finishingPasses: 0,
     retracting: false,
     braking: false,
@@ -943,6 +978,64 @@ export function useMachine({
       return Math.max(floor, alpha);
     };
 
+    // Material offset while the cam turns synchronized (not retracting, not at
+    // final size): the auto feed, a manual Feed X / typed target, or the ramp
+    // down of a cancelled move. The offset moves X 1:1, so every change is
+    // ramped (the auto feed's rate change is tiny, but ramped all the same).
+    const advanceOffset = (dt: number) => {
+      const L = limitsRef.current;
+      const cfg = cfgOf(configRef);
+      if (autoFeed.current) {
+        // Infeed per revolution -> per second via the actual speed.
+        const perSec =
+          (grindRef.current.infeedPerRevHundredthMm / 100) *
+          (rotSpeed.current / (2 * Math.PI));
+        feedV.current = approachVelocity(feedV.current, -perSec, L.x.program.accel * dt);
+        const prev = offset.current;
+        let next = Math.max(0, prev + feedV.current * dt);
+        const allowance = cfg.grind.finishAllowanceMm;
+        if (
+          cfg.grind.pauseBeforeFinish &&
+          allowance > 0 &&
+          prev > allowance + 1e-9 &&
+          next <= allowance
+        ) {
+          // Roughing done: pause exactly at the allowance for the finishing
+          // settings. (At infeed speed the remaining ramp is < 1 µm.)
+          next = allowance;
+          autoFeed.current = false;
+          feedV.current = 0;
+          pausedForFinish.current = true;
+        }
+        offset.current = next;
+        if (offset.current <= 1e-6) {
+          offset.current = 0;
+          feedV.current = 0;
+          atFinalSize.current = true;
+          autoFeed.current = false;
+          finishRad.current = 0;
+        }
+      } else if (offsetTarget.current != null) {
+        const r = stepToward(
+          offset.current,
+          feedV.current,
+          offsetTarget.current,
+          offsetKin.current.speed,
+          offsetKin.current.accel,
+          dt,
+        );
+        offset.current = Math.max(0, r.pos);
+        feedV.current = r.v;
+        if (r.done) {
+          offsetTarget.current = null;
+          feedV.current = 0;
+        }
+      } else if (feedV.current !== 0) {
+        feedV.current = approachVelocity(feedV.current, 0, L.x.program.accel * dt);
+        offset.current = Math.max(0, offset.current + feedV.current * dt);
+      }
+    };
+
     const step = (now: number) => {
       const dt = Math.min((now - lastTime.current) / 1000, 0.05);
       lastTime.current = now;
@@ -1102,18 +1195,8 @@ export function useMachine({
           } else if (atFinalSize.current && !retracting.current) {
             // Finishing passes: count the revolutions turned at final size.
             finishRad.current += rotSpeed.current * dt;
-          } else if (autoFeed.current && !retracting.current) {
-            // Infeed per revolution -> per second via the actual speed.
-            const perSec =
-              (g.infeedPerRevHundredthMm / 100) *
-              (rotSpeed.current / (2 * Math.PI));
-            offset.current = Math.max(0, offset.current - perSec * dt);
-            if (offset.current <= 1e-6) {
-              offset.current = 0;
-              atFinalSize.current = true;
-              autoFeed.current = false;
-              finishRad.current = 0;
-            }
+          } else if (!retracting.current) {
+            advanceOffset(dt);
           }
 
           // Two-phase shaping (never plunges, never lifts > allowance over nose):
@@ -1138,28 +1221,41 @@ export function useMachine({
             }
             // Retract: lifted off the ground surface, still synchronized.
             target = clamp(target + retractLift.current, cfgOf(configRef).xMinMm, cfgOf(configRef).xEndStopMm);
-            xV.current = 0; // X is slaved to the rotation here
             if (retracting.current) {
               // Retract (lift-off + braking): X only ever moves OUT. It
               // follows the profile outward wherever the cam rises toward the
               // wheel (the nose must never hit it) but holds its position where
-              // the profile falls away — it never moves back in. An approach
-              // that was still running is abandoned: no more moving in.
-              approaching.current = false;
-              if (target > xMm.current) xMm.current = target;
+              // the profile falls away — it never moves back in. Inward motion
+              // X still had when the stop came (approach, Feed X, a falling
+              // flank) is braked at the program deceleration, never below the
+              // synchronized target.
+              if (holdV.current < 0) {
+                holdV.current = approachVelocity(holdV.current, 0, L.x.program.accel * dt);
+                holdX.current += holdV.current * dt;
+              }
+              holdX.current = Math.max(holdX.current, target);
+              xMm.current = holdX.current;
+              xV.current = 0;
             } else if (approaching.current) {
-              // Travel at constant speed from the current position to the
-              // synchronized position; lock on once it is caught up.
-              const step = Math.min(cfgOf(configRef).grind.approachMmps, L.x.program.speed) * dt;
-              const delta = target - xMm.current;
-              if (Math.abs(delta) <= step) {
-                xMm.current = target;
+              // Program move (ramp up, cruise, ramp down) from the current
+              // position to the synchronized position; lock on once there.
+              const r = stepToward(
+                xMm.current,
+                xV.current,
+                target,
+                L.x.program.speed,
+                L.x.program.accel,
+                dt,
+              );
+              xMm.current = r.pos;
+              xV.current = r.v;
+              if (r.done) {
                 approaching.current = false;
-              } else {
-                xMm.current += Math.sign(delta) * step;
+                xV.current = 0;
               }
             } else {
-              xMm.current = target;
+              xMm.current = target; // X is slaved to the rotation here
+              xV.current = 0;
             }
           }
 
@@ -1182,7 +1278,7 @@ export function useMachine({
             braking.current = false;
             rotSpeed.current = 0;
             rotating.current = false;
-            rapidSpeed.current = Math.min(cfgOf(configRef).grind.returnHomeMmps, L.x.program.speed);
+            rapidSpeed.current = L.x.program.speed;
             rapidTarget.current = parkX(cfgOf(configRef));
           }
 
@@ -1263,6 +1359,7 @@ export function useMachine({
           autoFeed: autoFeed.current,
           offsetMm: offset.current,
           atFinalSize: atFinalSize.current,
+          pausedForFinish: pausedForFinish.current,
           finishingPasses,
           retracting: retracting.current,
           braking: braking.current,
@@ -1414,6 +1511,9 @@ export function useMachine({
   const armGrind = useCallback(() => {
     rebuildForProfile();
     atFinalSize.current = false;
+    pausedForFinish.current = false;
+    offsetTarget.current = null;
+    feedV.current = 0;
     finishRad.current = 0;
     autoFeed.current = false;
     autoFeedStage.current = false;
@@ -1473,11 +1573,6 @@ export function useMachine({
     rotating.current = true;
   }, []);
 
-  const pauseRotation = useCallback(() => {
-    rotating.current = false;
-    rotSpeed.current = 0;
-  }, []);
-
   // Remembered per browser (kiosk) across restarts.
   useEffect(() => {
     rotDir.current = loadRotationDir();
@@ -1527,16 +1622,41 @@ export function useMachine({
           (aManualTarget.current ?? aRad.current) + amount * DEG;
         return false;
       } else {
-        if (!rotating.current || autoFeed.current || retracting.current) {
+        if (
+          !rotating.current ||
+          autoFeed.current ||
+          retracting.current ||
+          atFinalSize.current
+        ) {
           return false;
         }
-        const wanted = offset.current + amount;
-        offset.current = Math.max(0, wanted);
+        // The offset moves X: follow the target within the X jog / handwheel
+        // profile (speed also capped by the Feed X max speed).
+        const k = limitsRef.current.x[source];
+        offsetKin.current = { speed: Math.min(k.speed, limitsRef.current.feedJogMax), accel: k.accel };
+        const wanted = (offsetTarget.current ?? offset.current) + amount;
+        offsetTarget.current = Math.max(0, wanted);
         return wanted < 0;
       }
     },
     [],
   );
+
+  const setOffset = useCallback((mm: number) => {
+    if (
+      !rotating.current ||
+      retracting.current ||
+      atFinalSize.current ||
+      estop.current ||
+      !Number.isFinite(mm)
+    ) {
+      return;
+    }
+    autoFeed.current = false; // a typed value overrides a running auto feed
+    offsetKin.current = limitsRef.current.x.program;
+    offsetTarget.current = Math.max(0, mm);
+    setState((s) => ({ ...s, autoFeed: false }));
+  }, []);
 
   const enterAutoFeed = useCallback(() => {
     if (
@@ -1569,8 +1689,14 @@ export function useMachine({
     if (on && autoFeedStartOffset.current <= 1e-6) {
       autoFeedStartOffset.current = offset.current;
     }
+    if (on) {
+      // The auto feed takes over the offset (a running manual move hands its
+      // velocity over smoothly).
+      offsetTarget.current = null;
+      pausedForFinish.current = false;
+    }
     autoFeed.current = on;
-    setState((s) => ({ ...s, autoFeed: on }));
+    setState((s) => ({ ...s, autoFeed: on, pausedForFinish: pausedForFinish.current }));
   }, []);
 
   // Stop & retract. Phase 1: the rotation keeps running for `retractLiftSec`
@@ -1582,22 +1708,23 @@ export function useMachine({
   const stopGrind = useCallback(() => {
     if (retracting.current || estop.current) return;
     autoFeed.current = false;
+    offsetTarget.current = null;
+    feedV.current = 0;
     retracting.current = true;
     retractLift.current = 0;
     retractT.current = 0;
     if (!rotating.current) {
-      rapidSpeed.current = Math.min(cfgOf(configRef).grind.returnHomeMmps, limitsRef.current.x.program.speed);
+      rapidSpeed.current = limitsRef.current.x.program.speed;
       rapidTarget.current = parkX(cfgOf(configRef));
       return;
     }
-    // Stopped while still approaching from outside: never pull the wheel in
-    // further — raise the offset so the synced position is at least here.
-    if (approaching.current) {
-      offset.current = Math.max(
-        offset.current,
-        xMm.current - envelopeMinD.current,
-      );
-    }
+    // X stops moving in from here on (see the retract ratchet in the loop):
+    // brake whatever inward speed it has — the approach's own speed, or the
+    // synchronized speed (profile / Feed X) of the last frame.
+    holdX.current = xMm.current;
+    holdV.current = Math.min(0, approaching.current ? xV.current : prevVRaw.current);
+    approaching.current = false;
+    xV.current = 0;
     syncRetract.current = true;
   }, []);
 
@@ -1643,6 +1770,9 @@ export function useMachine({
     approaching.current = false;
     braking.current = false;
     retractLift.current = 0;
+    holdV.current = 0;
+    offsetTarget.current = null;
+    feedV.current = 0;
     rapidTarget.current = null;
     aTarget.current = null;
     xManualTarget.current = null;
@@ -1693,10 +1823,7 @@ export function useMachine({
     if (homed.current && !xHoming.current) {
       retracting.current = true;
       faultRetract.current = true;
-      rapidSpeed.current = Math.min(
-        cfgOf(configRef).grind.returnHomeMmps,
-        limitsRef.current.x.program.speed,
-      );
+      rapidSpeed.current = limitsRef.current.x.program.speed;
       rapidTarget.current = parkX(cfgOf(configRef));
     }
   }, [resetEstop, armGrind]);
@@ -1754,10 +1881,10 @@ export function useMachine({
     setAZero,
     armGrind,
     startRotation,
-    pauseRotation,
     setRpm,
     setRotationDir,
     nudge,
+    setOffset,
     enterAutoFeed,
     setAutoFeed,
     enablePressed,
