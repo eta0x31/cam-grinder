@@ -220,17 +220,6 @@ export const PARAM_SECTIONS: ParamSection[] = [
     title: "Homing",
     params: [
       {
-        key: "xHomingSec",
-        path: "output.xHomingSec",
-        label: "X homing time",
-        hint: "X drive homes itself on enable; wait this long before stepping",
-        unit: "s",
-        kind: "number",
-        min: 0,
-        max: 600,
-        default: 15,
-      },
-      {
         key: "returnHomeSpeed",
         path: "grind.returnHomeMmps",
         label: "Return-to-home speed",

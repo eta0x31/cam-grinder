@@ -180,8 +180,14 @@ homed / zeroed again. The HLFB inputs have no debounce.
 
 **Enable policy.** A is enabled at start, disabled while the hardware E-stop is
 pressed and re-enabled on release. X stays disabled until *Home X*: EN goes
-active, the ClearPath homes on its own, no steps are sent for `xHomingSec`,
-then X stays enabled.
+active, the ClearPath homes on its own and no steps are sent until its HLFB
+reports the end of homing. Observed sequence: EN off -> HLFB low; EN on -> HLFB
+high while the motor runs to the hard stop; homing done -> a short HLFB LOW
+pulse, then high again. Homing counts as done at the first HLFB drop after EN
+is on and HLFB was high, once HLFB is high again (drop counter of the pendant
+helper, so a short pulse is not missed) (`lib/server/motion.ts`). Re-homing toggles EN off for 0.3 s first. There is no
+time-out; a homing that never finishes is ended with the E-stop. X then stays
+enabled.
 
 The pin numbers are compiled into `motiond.c` and `pendant_gpio.py`; they are
 deliberately not part of `config.yaml`.

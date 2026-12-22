@@ -99,8 +99,6 @@ export interface GrindProcess {
 export interface MotionOutput {
   /** Setpoint buffer of the step daemon (ms): smoothing vs. latency. */
   bufferMs: number;
-  /** X enable -> ClearPath homes on its own; wait this long before stepping. */
-  xHomingSec: number;
   xInvertDir: boolean;
   aInvertDir: boolean;
   /** Driver enable input is active-low (false: high = enabled). */

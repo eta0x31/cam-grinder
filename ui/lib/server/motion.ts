@@ -17,9 +17,16 @@ import { pendantHub } from "@/lib/server/pendant";
  *  - A axis: enabled as soon as the daemon runs, disabled while the hardware
  *    E-stop is pressed, enabled again when it is released.
  *  - X axis: disabled until the operator presses "Home X". The ClearPath drive
- *    is configured to home on its first enable, so homing = enable + wait
- *    `xHomingSec` (no HLFB feedback wired yet). It then stays enabled. The
- *    hardware E-stop disables it; it has to be homed again afterwards.
+ *    is configured to home on its first enable, so homing = enable, then wait
+ *    for the drive's HLFB output (GPIO24, via the pendant helper). Observed
+ *    sequence: EN off -> HLFB low; EN on -> HLFB high while the motor runs to
+ *    the hard stop; homing done -> HLFB pulses LOW briefly, then high again.
+ *    So: once EN is on and HLFB is high, the next HLFB drop (the helper's drop
+ *    counter, so even a very short pulse is not missed) followed by HLFB high
+ *    = homed. The daemon then gets `homed x` and X steps again. There is no time-out: a
+ *    homing that never finishes (drive fault) is ended with the E-stop. X then
+ *    stays enabled. The hardware E-stop disables it; it has to be homed again
+ *    afterwards.
  *
  * Without the daemon (dev Mac, not built) `present` stays false and the UI
  * keeps running its mock.
@@ -92,6 +99,9 @@ const ABSENT: MotionState = {
   test: { armed: false, running: false, xHz: 0, aHz: 0 },
 };
 
+/** How often the HLFB is evaluated while X is homing. */
+const HOMING_POLL_MS = 20;
+
 /** Enable gap when a drive is reset after a motor error. */
 const DRIVE_RESET_GAP_MS = 500;
 /** Highest test step rate: minimum period = 2 x 2.5 µs pulse (motiond). */
@@ -107,7 +117,21 @@ class MotionHub {
   private started = false;
   /** Hardware E-stop pressed (from the pendant helper). */
   private hwEstop = false;
-  private homingSec = 15;
+  /** X HLFB level and drop counter from the pendant helper; null: helper not running. */
+  private hlfbX: { high: boolean; drops: number } | null = null;
+  /** X homing in progress, waiting for the drive's HLFB (see class doc). */
+  private homeWatch: {
+    /** The daemon has reported the homing sequence (status `homing`). */
+    acked: boolean;
+    /**
+     * HLFB drop count once EN was on and HLFB high (motor running to the hard
+     * stop); null = not there yet. The next drop marks the end of homing.
+     */
+    runDrops: number | null;
+    /** The end-of-homing LOW pulse has been seen. */
+    pulseSeen: boolean;
+  } | null = null;
+  private homeTimer: NodeJS.Timeout | null = null;
   /** Pendant Enable button held (hold-to-run for the motor test). */
   private enableHeld = false;
   private test: MotorTestRequest = { armed: false, xHz: 0, aHz: 0 };
@@ -130,6 +154,8 @@ class MotionHub {
     if (this.started) return;
     this.started = true;
     pendantHub.subscribe((p) => {
+      this.hlfbX = p.present ? { high: p.hlfbX, drops: p.hlfbXDrops } : null;
+      if (this.homeWatch) this.checkHoming();
       const enable = p.present && p.enable;
       if (enable !== this.enableHeld) {
         this.enableHeld = enable;
@@ -156,8 +182,53 @@ class MotionHub {
 
   homeX(): boolean {
     if (!this.state.present || this.hwEstop) return false;
-    this.send(`home x ${this.homingSec}`);
+    this.send("home x");
+    console.log("[motion] X homing — waiting for the drive's HLFB");
+    this.homeWatch = { acked: false, runDrops: null, pulseSeen: false };
+    if (!this.homeTimer) {
+      this.homeTimer = setInterval(() => this.checkHoming(), HOMING_POLL_MS);
+    }
     return true;
+  }
+
+  /** Finish X homing from the HLFB (see class doc). */
+  private checkHoming() {
+    const w = this.homeWatch;
+    const s = this.state;
+    if (!w || !s.present) return this.endHomeWatch();
+    if (!s.homing) {
+      // Not acknowledged yet, or the daemon ended the sequence itself
+      // (E-stop, X disabled by a drive reset).
+      if (w.acked) this.endHomeWatch();
+      return;
+    }
+    w.acked = true;
+    const h = this.hlfbX;
+    // EN gap before the re-enable, or no HLFB reading at all.
+    if (!s.xEnabled || h == null) return;
+    if (w.runDrops == null) {
+      // EN on: wait for HLFB high (motor running to the hard stop).
+      if (!h.high) return;
+      w.runDrops = h.drops;
+      console.log("[motion] X drive homing (EN on, HLFB high) — waiting for the LOW pulse");
+      return;
+    }
+    if (!w.pulseSeen) {
+      if (h.drops === w.runDrops && h.high) return;
+      w.pulseSeen = true;
+      console.log("[motion] X HLFB LOW pulse (homing complete)");
+    }
+    if (h.high) {
+      console.log("[motion] X drive reports homing done (HLFB high again)");
+      this.send("homed x");
+      this.endHomeWatch();
+    }
+  }
+
+  private endHomeWatch() {
+    this.homeWatch = null;
+    if (this.homeTimer) clearInterval(this.homeTimer);
+    this.homeTimer = null;
   }
 
   halt() {
@@ -252,7 +323,6 @@ class MotionHub {
   async reconfigure() {
     try {
       const cfg = await readConfig();
-      this.homingSec = cfg.output.xHomingSec;
       const lim = (axis: "x" | "a") => {
         const o = this.limitOverride[axis];
         const c = cfg.axes[axis];
@@ -304,6 +374,7 @@ class MotionHub {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     if (this.testTimer) clearTimeout(this.testTimer);
+    this.endHomeWatch();
     const proc = this.proc;
     if (!proc) return;
     await new Promise<void>((resolve) => {
@@ -355,7 +426,6 @@ class MotionHub {
     try {
       const cfg = await readConfig();
       const mo = cfg.output;
-      this.homingSec = mo.xHomingSec;
       args = [
         `--x-spm=${cfg.xAxisSteps}`,
         `--a-spd=${cfg.aAxisSteps / 360}`,
@@ -387,6 +457,7 @@ class MotionHub {
       switch (m.type) {
         case "ready":
           console.log("[motion] daemon ready");
+          this.endHomeWatch();
           this.set({ ...ABSENT, present: true });
           if (this.hwEstop) this.send("estop 1");
           else this.send("enable a 1");

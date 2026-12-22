@@ -20,8 +20,10 @@
 // Protocol (one command per line):
 //   stdin   sp <t_s> <x_mm> <a_deg>      setpoint, t = UI motion time (s)
 //           enable x|a 0|1               driver enable output
-//           home x <seconds>             (re)enable X; ClearPath homes on its
-//                                        own; no steps for <seconds>
+//           home x                       (re)enable X; ClearPath homes on its
+//                                        own; no steps until `homed x`
+//           homed x                      homing finished (the server sees the
+//                                        drive's HLFB go high): X steps again
 //           halt                         stop dead, drop queued setpoints,
 //                                        report the position (soft E-stop)
 //           resume                       accept setpoints again after halt
@@ -348,8 +350,11 @@ static void read_progress(void) {
 
 // --- Machine state -----------------------------------------------------------
 static int estop;
+// EN off time before X is re-enabled for a re-homing (the ClearPath homes on
+// every enable).
+#define HOME_EN_GAP_S 0.3
 static int home_phase;          // 0 idle, 1 EN gap before re-enable, 2 homing
-static double home_until, home_secs;
+static double home_until;      // end of the EN gap (phase 1)
 
 // Step-output test: 0 off, 1 running, 2 ramping down before leaving.
 static int test_mode;
@@ -402,11 +407,7 @@ static void plan_segment(void) {
     // X homing sequence.
     if (home_phase == 1 && t0 >= home_until) {
         X.enabled = 1;
-        home_phase = 2;
-        home_until = t0 + home_secs;
-    } else if (home_phase == 2 && t0 >= home_until) {
-        home_phase = 0;
-        emit("{\"type\":\"homed\",\"axis\":\"x\"}");
+        home_phase = 2; // until `homed x` (HLFB, decided by the server)
     }
 
     Axis *axes[2] = {&X, &A};
@@ -463,17 +464,20 @@ static void command(char *line) {
             ax->enabled = a2[0] == '1';
             if (ax == &X && !ax->enabled) home_phase = 0;
         }
-    } else if (sscanf(line, "home %15s %lf", a1, &t) == 2 && !strcmp(a1, "x")) {
+    } else if (sscanf(line, "homed %15s", a1) == 1 && !strcmp(a1, "x")) {
+        if (home_phase == 2) {
+            home_phase = 0;
+            emit("{\"type\":\"homed\",\"axis\":\"x\"}");
+        }
+    } else if (sscanf(line, "home %15s", a1) == 1 && !strcmp(a1, "x")) {
         if (estop) return;
-        home_secs = t;
         if (X.enabled) { // toggle EN so the drive sees a fresh enable
             X.enabled = 0;
             home_phase = 1;
-            home_until = gen_t + 0.3;
+            home_until = gen_t + HOME_EN_GAP_S;
         } else {
             X.enabled = 1;
             home_phase = 2;
-            home_until = gen_t + t;
         }
     } else if (!strcmp(line, "halt")) {
         halted = 1;
