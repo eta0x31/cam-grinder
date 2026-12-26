@@ -40,7 +40,8 @@ export type ReadoutMode = "axes" | "rotation-feed" | "rotation-infeed";
  * one step, hold = accelerating repeat) and the handwheel (one detent = one
  * step) alike:
  *  - decimal rows (mm, deg; shown with 3 decimals): 0.001 · 0.01 · 0.1
- *  - whole-number rows (rpm, infeed in 1/100 mm):   1 · 10 · 100
+ *  - whole-number rows (rpm, cutting speed mm/s, infeed in 1/100 mm):
+ *                                                   1 · 10 · 100
  */
 const MULTIPLIERS = [1, 10, 100] as const;
 /** Axis selector positions, in the order of the icon's detents. */
@@ -53,9 +54,11 @@ const VALUE_MAX_STEPS_PER_SEC = 25;
 
 const MIN_RPM = 1;
 const MIN_INFEED = 1;
+/** Lowest settable cutting speed (mm/s, CCS). */
+const MIN_CUT = 1;
 
 /** Every row the jog buttons / handwheel can drive. */
-type JogTarget = NudgeTarget | "rpm" | "infeed";
+type JogTarget = NudgeTarget | "rpm" | "cut" | "infeed";
 
 interface EditTarget {
   title: string;
@@ -99,6 +102,17 @@ export function AxisReadout({
     "x-step-rate": " · X step rate",
     "x-accel": " · X accel",
   }[state.rpmLimit];
+  // Constant cutting speed: the speed row sets the cutting speed (mm/s)
+  // instead of the rpm; the hint shows the highest cutting speed that is held
+  // over the whole revolution and the resulting average rpm.
+  const ccs = state.speedMode === "ccs";
+  const speedTarget: JogTarget = ccs ? "cut" : "rpm";
+  const ccsHint = [
+    state.ccsConstMaxMmps != null ? `const ≤ ${fmt(state.ccsConstMaxMmps, 1)}` : null,
+    state.ccsAvgRpm != null ? `avg ${fmt(state.ccsAvgRpm, 1)} rpm` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   // Axis selector + multiplier follow the pendant switches. Without pendant
   // hardware they can be set on screen (tap the icons to cycle); in dev the
@@ -122,7 +136,7 @@ export function AxisReadout({
   };
 
   const stepOf = (t: JogTarget) =>
-    (t === "rpm" || t === "infeed" ? INTEGER_BASE : DECIMAL_BASE) * mult;
+    (t === "rpm" || t === "cut" || t === "infeed" ? INTEGER_BASE : DECIMAL_BASE) * mult;
 
   // Latest rpm, also advanced by steps that arrive before the next render so
   // quick handwheel spins / hold repeats are not lost.
@@ -130,6 +144,12 @@ export function AxisReadout({
   useEffect(() => {
     rpmRef.current = state.rpm;
   }, [state.rpm]);
+
+  // Latest cutting speed, for the same reason.
+  const cutRef = useRef(state.cuttingSpeedMmps);
+  useEffect(() => {
+    cutRef.current = state.cuttingSpeedMmps;
+  }, [state.cuttingSpeedMmps]);
 
   // Latest infeed, for the same reason.
   const infeedRef = useRef(grind.infeedPerRevHundredthMm);
@@ -148,6 +168,13 @@ export function AxisReadout({
       const next = clamp(wanted, MIN_RPM, MAX_RPM);
       rpmRef.current = next;
       machine.setRpm(next);
+      return next !== wanted;
+    }
+    if (t === "cut") {
+      const wanted = Math.round(cutRef.current) + amount;
+      const next = Math.max(MIN_CUT, wanted);
+      cutRef.current = next;
+      machine.setCuttingSpeed(next);
       return next !== wanted;
     }
     if (t === "infeed") {
@@ -175,9 +202,9 @@ export function AxisReadout({
         : mode === "rotation-feed"
           ? mpgAxis === "X"
             ? "feed"
-            : "rpm"
+            : speedTarget
           : mpgAxis === "X"
-            ? "rpm"
+            ? speedTarget
             : "infeed";
   useMpg((detents) => {
     if (mpgTarget == null) return;
@@ -231,21 +258,37 @@ export function AxisReadout({
     // Rotation speed — shared by both grind modes. Approach stage: Feed X
     // on top (it is the X axis, like the X row before), rotation below; the
     // auto-feed stage keeps rotation on top (handwheel selector X = rpm).
-    const rpmRow: RowData = {
-      label: "Rotation speed",
-      hint: `max ${MAX_RPM}${rpmLimitNote}`,
-      unit: "rpm",
-      value: fmt(state.rpm, 0),
-      ...jog("rpm", valueRate("rpm")),
-      jogDisabled: false,
-      onEdit: () =>
-        setEdit({
-          title: `Rotation speed (max ${MAX_RPM}${rpmLimitNote})`,
+    const rpmRow: RowData = ccs
+      ? {
+          label: "Cutting speed",
+          hint: ccsHint || undefined,
+          unit: "mm/s",
+          value: fmt(state.cuttingSpeedMmps, 0),
+          ...jog("cut", valueRate("cut")),
+          jogDisabled: false,
+          onEdit: () =>
+            setEdit({
+              title: `Cutting speed${ccsHint ? ` (${ccsHint})` : ""}`,
+              unit: "mm/s",
+              value: Math.round(state.cuttingSpeedMmps),
+              apply: (v) => machine.setCuttingSpeed(Math.max(MIN_CUT, Math.round(v))),
+            }),
+        }
+      : {
+          label: "Rotation speed",
+          hint: `max ${MAX_RPM}${rpmLimitNote}`,
           unit: "rpm",
-          value: Math.round(state.rpm),
-          apply: (v) => machine.setRpm(clamp(Math.round(v), MIN_RPM, MAX_RPM)),
-        }),
-    };
+          value: fmt(state.rpm, 0),
+          ...jog("rpm", valueRate("rpm")),
+          jogDisabled: false,
+          onEdit: () =>
+            setEdit({
+              title: `Rotation speed (max ${MAX_RPM}${rpmLimitNote})`,
+              unit: "rpm",
+              value: Math.round(state.rpm),
+              apply: (v) => machine.setRpm(clamp(Math.round(v), MIN_RPM, MAX_RPM)),
+            }),
+        };
 
     if (mode === "rotation-feed") {
       rows.push({

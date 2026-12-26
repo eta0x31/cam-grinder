@@ -241,6 +241,7 @@ export default function Home() {
                 onLoad={handleDxf}
                 camAngleOffset={camAngleOffset}
                 onCamAngleOffsetChange={setCamAngleOffset}
+                wheelRadiusMm={state.wheelRadiusMm}
               />
             )}
             {tab === "grind" && (

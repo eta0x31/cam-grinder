@@ -41,6 +41,12 @@ export interface WheelContact {
   d: number;
   /** Cam bin index of the contact point. */
   bin: number;
+  /**
+   * Sub-bin position of the contact (−0.5..0.5 bins from `bin`), from a
+   * parabola through the envelope term of the neighbouring bins. On a nose
+   * the maximum is very flat, so the whole-bin argmax jitters by several bins.
+   */
+  frac: number;
 }
 
 /**
@@ -98,5 +104,12 @@ export function wheelContact(
     }
   }
 
-  return { d: best, bin: bestBin };
+  const vm = evalBin((bestBin - 1 + bins) % bins);
+  const vp = evalBin((bestBin + 1) % bins);
+  let frac = 0;
+  const den = vm - 2 * best + vp;
+  if (Number.isFinite(vm) && Number.isFinite(vp) && den < -1e-15) {
+    frac = Math.max(-0.5, Math.min(0.5, (0.5 * (vm - vp)) / den));
+  }
+  return { d: best, bin: bestBin, frac };
 }

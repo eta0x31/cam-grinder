@@ -14,9 +14,13 @@ import type { GrindSettings, MachineConfig } from "@/lib/types";
 import { type MotionEvent, postMotion, useMotion } from "@/lib/useMpg";
 import {
   approachVelocity,
+  type CcsPlan,
+  ccsConstMax,
   deriveLimits,
   type DerivedLimits,
   type Kinematics,
+  planCcs,
+  sampleRevolution,
   stepToward,
   syncDemand,
   type SyncDemand,
@@ -153,6 +157,26 @@ function loadRotationDir(): RotationDir {
   }
 }
 
+/**
+ * How the cam rotation speed is controlled during the grind:
+ *  - "cr":  constant rotation — the cam turns at the set rpm.
+ *  - "ccs": constant cutting speed — the operator sets the cutting speed
+ *           (mm/s) instead of the rpm; the cam slows down where the wheel's
+ *           contact point races along the profile (flanks) and speeds up where
+ *           it creeps (nose), within the A and X limits (see planCcs).
+ */
+export type SpeedMode = "cr" | "ccs";
+
+const SPEED_MODE_KEY = "cam-grinder.speedMode";
+
+function loadSpeedMode(): SpeedMode {
+  try {
+    return localStorage.getItem(SPEED_MODE_KEY) === "ccs" ? "ccs" : "cr";
+  } catch {
+    return "cr";
+  }
+}
+
 export interface AccelTestParams {
   axis: Axis;
   /** The two taught positions (X mm, A deg unwrapped). */
@@ -173,7 +197,11 @@ export interface AccelTestParams {
 export type ViewFocus = "setup" | "cam";
 
 /** What limits the grind rotation speed (see `MachineState.rpmLimit`). */
-export type RpmLimit = "rotation" | "x-speed" | "x-step-rate" | "x-accel";
+export type RpmLimit =
+  | "rotation"
+  | "x-speed"
+  | "x-step-rate"
+  | "x-accel";
 
 /** Reactive snapshot of the machine, mirrored from the physics refs. */
 export interface MachineState {
@@ -260,6 +288,25 @@ export interface MachineState {
   motorFault: MotorFault | null;
   /** Cam rotation direction for the grind (fixed while rotating). */
   rotationDir: RotationDir;
+  /** Rotation speed control for the grind (fixed while rotating). */
+  speedMode: SpeedMode;
+  /**
+   * Live surface (cutting) speed of the cam at the wheel contact, mm/s — the
+   * A speed times how fast the contact point travels along the finished
+   * profile. Null without a profile / dressed wheel.
+   */
+  surfaceSpeedMmps: number | null;
+  /** CCS: set cutting speed (mm/s). */
+  cuttingSpeedMmps: number;
+  /**
+   * CCS: highest cutting speed (mm/s) that can be held over the whole
+   * revolution with the current limits (null without profile / wheel).
+   */
+  ccsConstMaxMmps: number | null;
+  /** CCS: average rpm over a revolution at the set cutting speed (null in CR). */
+  ccsAvgRpm: number | null;
+  /** CCS: share of the revolution (0..1) where the set cutting speed is held. */
+  ccsHeld: number | null;
 }
 
 interface UseMachineArgs {
@@ -305,6 +352,10 @@ export interface MachineController {
   setRpm: (rpm: number) => void;
   /** Choose the cam rotation direction; ignored while the cam rotates. */
   setRotationDir: (dir: RotationDir) => void;
+  /** Choose constant rotation / constant cutting speed; ignored while rotating. */
+  setSpeedMode: (mode: SpeedMode) => void;
+  /** CCS: set the cutting speed (mm/s). */
+  setCuttingSpeed: (mmps: number) => void;
   /**
    * Manual move by an exact signed amount — the single entry point for jog
    * buttons (tap and hold) and the handwheel: X in mm (+ = away from the cam),
@@ -438,6 +489,12 @@ export function useMachine({
   // X demand of the loaded profile (per unit of A motion) and the resulting
   // effective rotation-speed cap (rpm).
   const demand = useRef<SyncDemand | null>(null);
+  // CCS: set cutting speed (mm/s), the plan for it, and the highest cutting
+  // speed that can be held over the whole revolution.
+  const cutSpeed = useRef(FALLBACK_CONFIG.grind.defaultCuttingSpeedMmps);
+  const ccsPlan = useRef<CcsPlan | null>(null);
+  const ccsMax = useRef<number | null>(null);
+  const speedMode = useRef<SpeedMode>("cr");
   const maxRpm = useRef(limits.maxRpm);
   const rpmLimit = useRef<RpmLimit>("rotation");
 
@@ -552,6 +609,12 @@ export function useMachine({
     estop: null,
     motorFault: null,
     rotationDir: "ccw",
+    speedMode: "cr",
+    surfaceSpeedMmps: null,
+    cuttingSpeedMmps: FALLBACK_CONFIG.grind.defaultCuttingSpeedMmps,
+    ccsConstMaxMmps: null,
+    ccsAvgRpm: null,
+    ccsHeld: null,
   });
 
   // --- Step daemon link ---
@@ -614,7 +677,12 @@ export function useMachine({
     if (!seededRpm.current && !rotating.current) {
       seededRpm.current = true;
       revPerSec.current = config.grind.defaultRpm / 60;
-      setState((s) => ({ ...s, rpm: config.grind.defaultRpm }));
+      cutSpeed.current = config.grind.defaultCuttingSpeedMmps;
+      setState((s) => ({
+        ...s,
+        rpm: config.grind.defaultRpm,
+        cuttingSpeedMmps: config.grind.defaultCuttingSpeedMmps,
+      }));
     }
   }, [config]);
 
@@ -659,8 +727,12 @@ export function useMachine({
       demand.current = p && r != null ? syncDemand(p.radii, r) : null;
     }
     const L = limitsRef.current;
-    const xCap = demand.current
-      ? syncMaxRpm(demand.current, L.xAxis, L.a.rotation.accel)
+    const dm = demand.current;
+    const xCap = dm ? syncMaxRpm(dm, L.xAxis, L.a.rotation.accel) : null;
+    // CCS: re-plan for the new limits / profile.
+    ccsPlan.current = null;
+    ccsMax.current = dm
+      ? ccsConstMax(dm, L.a.rotation.speed * DEG, L.xAxis, L.a.rotation.accel)
       : null;
     if (xCap && xCap.rpm < L.maxRpm) {
       rpmLimit.current =
@@ -678,6 +750,12 @@ export function useMachine({
       revPerSec.current = maxRpm.current / 60;
     }
   }, []);
+
+  /** Cam angle (rad) in profile coordinates: live A plus the static offset. */
+  const camPhi = useCallback(
+    (): number => aRad.current + (camAngleOffsetRef.current * Math.PI) / 180,
+    [],
+  );
 
   /** Wheel-center X for the finished profile at the current rotation. */
   const envelopeD = useCallback((): number => {
@@ -1036,6 +1114,20 @@ export function useMachine({
       }
     };
 
+    // CCS plan for the set cutting speed, re-planned only when it changed (or
+    // the limits / profile did: updateRpmLimit clears it). Null in CR or
+    // without a profile analysis.
+    const currentCcsPlan = (): CcsPlan | null => {
+      const dm = demand.current;
+      const v = cutSpeed.current;
+      if (speedMode.current !== "ccs" || !dm || v <= 0) return null;
+      const p = ccsPlan.current;
+      if (p && p.vSet === v) return p;
+      const L = limitsRef.current;
+      ccsPlan.current = planCcs(dm, v, L.a.rotation.speed * DEG, L.xAxis, L.a.rotation.accel);
+      return ccsPlan.current;
+    };
+
     const step = (now: number) => {
       const dt = Math.min((now - lastTime.current) / 1000, 0.05);
       lastTime.current = now;
@@ -1170,8 +1262,14 @@ export function useMachine({
         const rotAcc = braking.current
           ? brakeAccel(rotSpeed.current)
           : L.a.rotation.accel * DEG;
-        const cmd =
+        let cmd =
           Math.min(revPerSec.current, maxRpm.current / 60) * 2 * Math.PI;
+        const plan = currentCcsPlan();
+        if (plan) {
+          // Constant cutting speed: follow the planned speed over the
+          // revolution (see planCcs).
+          cmd = sampleRevolution(plan.omega, camPhi());
+        }
 
         {
           // Retract phase 2 brakes the cam to a stop.
@@ -1337,12 +1435,20 @@ export function useMachine({
           : startOff > 1e-6
             ? Math.min(1, Math.max(0, (startOff - offset.current) / startOff))
             : 0;
-        const feedPerSec = (g.infeedPerRevHundredthMm / 100) * revPerSec.current;
+        // CCS turns slower than the set rpm on parts of the revolution: use
+        // the planned average for the ETA.
+        const plan = currentCcsPlan();
+        const feedPerSec =
+          (g.infeedPerRevHundredthMm / 100) *
+          (plan ? plan.avgRevPerSec : revPerSec.current);
         const etaSec = atFinalSize.current
           ? 0
           : autoFeed.current && feedPerSec > 1e-9
             ? offset.current / feedPerSec
             : null;
+        const surfaceSpeedMmps = demand.current
+          ? rotSpeed.current * sampleRevolution(demand.current.surfaceRate, camPhi())
+          : null;
         const finishingPasses = atFinalSize.current
           ? Math.floor(finishRad.current / twoPi + 1e-9)
           : 0;
@@ -1373,6 +1479,12 @@ export function useMachine({
           estop: estop.current,
           motorFault: motorFault.current,
           rotationDir: rotDir.current,
+          speedMode: speedMode.current,
+          surfaceSpeedMmps,
+          cuttingSpeedMmps: cutSpeed.current,
+          ccsConstMaxMmps: ccsMax.current,
+          ccsAvgRpm: plan ? plan.avgRevPerSec * 60 : null,
+          ccsHeld: plan ? plan.held : null,
         });
       }
 
@@ -1383,7 +1495,7 @@ export function useMachine({
     return () => {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     };
-  }, [draw, carve, envelopeD]);
+  }, [draw, carve, envelopeD, camPhi]);
 
   // Dev-only probe so end-to-end tests can sample the physics state.
   useEffect(() => {
@@ -1588,6 +1700,39 @@ export function useMachine({
       /* not persisted — fine */
     }
     setState((s) => ({ ...s, rotationDir: dir }));
+  }, []);
+
+  useEffect(() => {
+    speedMode.current = loadSpeedMode();
+    setState((s) => ({ ...s, speedMode: speedMode.current }));
+    updateRpmLimit(false);
+  }, [updateRpmLimit]);
+
+  const setSpeedMode = useCallback(
+    (mode: SpeedMode) => {
+      if (rotating.current) return;
+      speedMode.current = mode;
+      try {
+        localStorage.setItem(SPEED_MODE_KEY, mode);
+      } catch {
+        /* not persisted — fine */
+      }
+      updateRpmLimit(false); // CCS has its own (average-rpm) cap
+      setState((s) => ({
+        ...s,
+        speedMode: mode,
+        maxRpm: maxRpm.current,
+        rpmLimit: rpmLimit.current,
+        rpm: Math.min(s.rpm, maxRpm.current),
+      }));
+    },
+    [updateRpmLimit],
+  );
+
+  const setCuttingSpeed = useCallback((mmps: number) => {
+    const v = Math.max(0.1, mmps);
+    cutSpeed.current = v;
+    setState((s) => ({ ...s, cuttingSpeedMmps: v }));
   }, []);
 
   const setRpm = useCallback((rpm: number) => {
@@ -1883,6 +2028,8 @@ export function useMachine({
     startRotation,
     setRpm,
     setRotationDir,
+    setSpeedMode,
+    setCuttingSpeed,
     nudge,
     setOffset,
     enterAutoFeed,

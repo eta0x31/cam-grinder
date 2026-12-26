@@ -381,6 +381,16 @@ export const PARAM_SECTIONS: ParamSection[] = [
         default: 6,
       },
       {
+        key: "defaultCuttingSpeed",
+        path: "grind.defaultCuttingSpeedMmps",
+        label: "Cutting speed (CCS)",
+        unit: "mm/s",
+        kind: "number",
+        min: 0,
+        minExclusive: true,
+        default: 10,
+      },
+      {
         key: "defaultInfeed",
         path: "grind.defaultInfeedHundredthMm",
         label: "Infeed per revolution",

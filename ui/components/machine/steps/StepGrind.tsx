@@ -10,6 +10,7 @@ import type {
   MachineController,
   MachineState,
   RotationDir,
+  SpeedMode,
 } from "@/lib/machine/useMachine";
 
 interface StepGrindProps {
@@ -20,7 +21,8 @@ interface StepGrindProps {
 
 /**
  * Grind tab — a small state machine:
- *  - idle:      cam rotation direction (CW / CCW) + ▶ Start synchronous
+ *  - idle:      cam rotation direction (CW / CCW), speed mode (constant
+ *               rotation / constant cutting speed) + ▶ Start synchronous
  *               rotation (or the pendant's Enable button)
  *  - approach:  the cam turns and the wheel follows the profile; touch off
  *               with rotation speed + Feed X (top right), then ✓ Confirm
@@ -46,6 +48,7 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
     stopGrind,
     armGrind,
     setRotationDir,
+    setSpeedMode,
     setOffset,
   } = machine;
   const [offsetEdit, setOffsetEdit] = useState(false);
@@ -95,6 +98,7 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
             with Feed X (top right), then confirm to continue to the auto feed.
           </p>
           <RotationDirPicker value={state.rotationDir} onChange={setRotationDir} />
+          <SpeedModePicker value={state.speedMode} onChange={setSpeedMode} />
           <Button
             variant="primary"
             className="w-full"
@@ -119,16 +123,19 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
               ? "Wheel travelling to the grind position…"
               : "Touch off: set the rotation speed and bring the wheel to the blank with Feed X (top right) — handwheel selector X = Feed X, A = rotation speed. Confirm (or press Enable) to continue to the auto feed."}
           </p>
-          <Button
-            variant="primary"
-            className="w-full"
-            icon="check"
-            disabled={state.approaching}
-            onClick={enterAutoFeed}
-          >
-            Confirm — continue to auto feed
-          </Button>
-          <StopButton onStop={stopGrind} />
+          {/* Side by side (like the auto-feed stage), so the tab never scrolls. */}
+          <div className="flex gap-4">
+            <Button
+              variant="primary"
+              className="flex-1"
+              icon="check"
+              disabled={state.approaching}
+              onClick={enterAutoFeed}
+            >
+              Confirm
+            </Button>
+            <StopButton onStop={stopGrind} className="flex-1" />
+          </div>
         </>
       )}
 
@@ -172,19 +179,40 @@ export function StepGrind({ machine, canStart }: StepGrindProps) {
 
       {/* Live readouts, pinned to the bottom of the card */}
       <div className="mt-auto flex flex-col gap-3 pt-2">
-        {showOffset && (
-          <button
-            type="button"
-            disabled={!offsetEditable}
-            onClick={() => setOffsetEdit(true)}
-            className="flex items-baseline justify-between rounded-xl bg-surface-2 px-4 py-2.5 text-left transition-colors active:bg-bg"
-          >
-            <span className="text-sm text-muted">Material offset</span>
-            <span className="font-mono text-base tabular-nums">
-              {state.offsetMm.toFixed(3)}{" "}
-              <span className="text-sm text-muted">mm</span>
-            </span>
-          </button>
+        {/* Material offset + cutting speed side by side (label above value),
+            so the tab never scrolls. */}
+        {(showOffset ||
+          (synchronized && state.surfaceSpeedMmps != null)) && (
+          <div className="grid grid-cols-2 gap-4">
+            {showOffset && (
+              <button
+                type="button"
+                disabled={!offsetEditable}
+                onClick={() => setOffsetEdit(true)}
+                className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface-2 px-4 py-2.5 text-left transition-colors active:bg-bg"
+              >
+                <span className="truncate text-sm text-muted">Material offset</span>
+                <span className="font-mono text-base tabular-nums">
+                  {state.offsetMm.toFixed(3)}{" "}
+                  <span className="text-sm text-muted">mm</span>
+                </span>
+              </button>
+            )}
+            {synchronized && state.surfaceSpeedMmps != null && (
+              <div className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface-2 px-4 py-2.5">
+                <span className="truncate text-sm text-muted">
+                  Cutting speed
+                  {state.ccsHeld != null && state.ccsHeld < 1
+                    ? ` · held ${Math.round(state.ccsHeld * 100)} %`
+                    : ""}
+                </span>
+                <span className="font-mono text-base tabular-nums">
+                  {state.surfaceSpeedMmps.toFixed(1)}{" "}
+                  <span className="text-sm text-muted">mm/s</span>
+                </span>
+              </div>
+            )}
+          </div>
         )}
         {synchronized && <XAxisGraph machine={machine} />}
       </div>
@@ -312,6 +340,41 @@ function RotationDirPicker({
         value={value}
         onChange={onChange}
       />
+    </section>
+  );
+}
+
+/**
+ * Rotation speed control, chosen before the synchronous rotation starts:
+ * constant rotation (CR) or constant cutting speed (CCS — the cutting speed
+ * is set in mm/s and the rotation speed follows the profile).
+ */
+function SpeedModePicker({
+  value,
+  onChange,
+}: {
+  value: SpeedMode;
+  onChange: (mode: SpeedMode) => void;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+        Speed control
+      </span>
+      <Segmented<SpeedMode>
+        ariaLabel="Rotation speed control"
+        options={[
+          { id: "cr", label: "CR" },
+          { id: "ccs", label: "CCS" },
+        ]}
+        value={value}
+        onChange={onChange}
+      />
+      <span className="text-sm text-muted">
+        {value === "ccs"
+          ? "Constant cutting speed — set in mm/s instead of rpm"
+          : "Constant rotation — the cam turns at the set rpm"}
+      </span>
     </section>
   );
 }

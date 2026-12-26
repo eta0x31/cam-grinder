@@ -93,10 +93,13 @@ export interface GrindProcess {
   pauseBeforeFinish: boolean;
   /** Rotation speed (rpm) preset at start-up. */
   defaultRpm: number;
+  /** Cutting speed (mm/s) preset at start-up (constant-cutting-speed mode). */
+  defaultCuttingSpeedMmps: number;
   /** Infeed per revolution (1/100 mm) preset at start-up. */
   defaultInfeedHundredthMm: number;
   /** Max speed (mm/s) of the manual Feed X jog during the approach. */
   feedJogMaxMmps: number;
+
 }
 
 /** Step/dir output settings of the step daemon (ui/server/motiond). */
