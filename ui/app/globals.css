@@ -58,6 +58,20 @@ html {
   touch-action: manipulation;
 }
 
+/*
+ * Touch kiosk: never show a mouse pointer, whatever a component asks for.
+ * (The Pi's cursor themes are transparent too, see deploy/setup.sh; this covers
+ * the moment Chromium gets its first pointer event.) No dragging of images or
+ * links on a long press either.
+ */
+html.kiosk,
+html.kiosk *,
+html.kiosk *::before,
+html.kiosk *::after {
+  cursor: none !important;
+  -webkit-user-drag: none;
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-text);

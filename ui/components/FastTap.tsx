@@ -20,6 +20,8 @@ import { useEffect } from "react";
  * {@link FLASH_MS}; buttons that handle press-and-hold themselves
  * (`data-tap="native"`, e.g. jog) stay lit until the finger is lifted.
  *
+ * It also suppresses the long-press context menu in the kiosk build.
+ *
  * Kept on release (native behaviour):
  *  - anything inside a container that can currently scroll (a list being
  *    swiped must not activate the item it started on),
@@ -86,11 +88,19 @@ export function FastTap() {
       swallowPending = false;
     };
 
+    // A long press (or a finger that wobbles while the late lift is pending)
+    // opens Chromium's context menu: never in the kiosk.
+    const onContextMenu = (e: Event) => {
+      if (document.documentElement.classList.contains("kiosk")) e.preventDefault();
+    };
+
+    window.addEventListener("contextmenu", onContextMenu, true);
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("pointerup", onPointerEnd, true);
     window.addEventListener("pointercancel", onPointerEnd, true);
     window.addEventListener("click", onClick, true);
     return () => {
+      window.removeEventListener("contextmenu", onContextMenu, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointerup", onPointerEnd, true);
       window.removeEventListener("pointercancel", onPointerEnd, true);

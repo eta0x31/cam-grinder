@@ -36,10 +36,12 @@ CMDLINE="$BOOTDIR/cmdline.txt"
 CONFIG="$BOOTDIR/config.txt"
 THEME_DIR=/usr/share/plymouth/themes/cam-grinder
 
-# Fingerprint of everything that only takes effect after a reboot. Missing
+# Fingerprint of everything that only takes effect after a reboot (the labwc
+# environment is read once when the kiosk session starts). Missing
 # files are fine (plymouth is not installed yet on a fresh system).
 boot_state() {
-  { cat "$CMDLINE" "$CONFIG" "$THEME_DIR"/* 2>/dev/null || true
+  { cat "$CMDLINE" "$CONFIG" "$THEME_DIR"/* \
+      "${USER_HOME}/.config/labwc/environment" 2>/dev/null || true
     /usr/sbin/plymouth-set-default-theme 2>/dev/null || true; } | sha256sum | cut -c1-16
 }
 BOOT_BEFORE="$(boot_state)"
@@ -93,6 +95,8 @@ APT=(apt-get install -y --no-install-recommends -o Dpkg::Progress-Fancy=0)
   network-manager polkitd
 # Wallpaper = the boot splash still, so Plymouth -> Chromium has no flash.
 "${APT[@]}" swaybg || warn "swaybg not installed (no splash wallpaper)"
+# Parks the mouse pointer in a corner at kiosk start (deploy/kiosk.sh).
+"${APT[@]}" wlrctl || warn "wlrctl not installed (pointer is not parked)"
 # Pendant / worklight GPIO helper (ui/server/pendant_gpio.py) + CLI tools.
 "${APT[@]}" python3 python3-libgpiod gpiod
 # Step daemon (ui/server/motiond, RP1 PIO): built on the Pi.
@@ -233,6 +237,74 @@ put "${USER_HOME}/.config/labwc/rc.xml" <<'EOF'
   <core><gap>0</gap></core>
 </labwc_config>
 EOF
+# labwc reads ~/.config/labwc/environment before it starts. Other tools (e.g.
+# raspi-config: keyboard layout) write there too, so only manage our own block.
+ENV_FILE="${USER_HOME}/.config/labwc/environment"
+touch "$ENV_FILE"
+sed -i '/^# >>> cam-grinder >>>$/,/^# <<< cam-grinder <<<$/d' "$ENV_FILE"
+cat >> "$ENV_FILE" <<'EOF'
+# >>> cam-grinder >>>
+XCURSOR_THEME=cam-grinder-blank
+XCURSOR_SIZE=24
+WLR_NO_HARDWARE_CURSORS=1
+# <<< cam-grinder <<<
+EOF
+
+# ---------------------------------------------------------------------------
+progress 45 "Hidden mouse cursor"
+# labwc shows its pointer (screen centre) from boot until the first touch, and
+# Chromium only applies the page's `cursor: none` after it has received a
+# pointer event. So every cursor the kiosk can show is made fully transparent:
+#  - theme "cam-grinder-blank" (labwc via XCURSOR_THEME above),
+#  - theme "default" (the Xcursor fallback every toolkit loads),
+#  - the GTK cursor theme Chromium uses for its own cursors.
+# WLR_NO_HARDWARE_CURSORS=1: the Pi's vc4 hardware-cursor plane draws even a
+# transparent cursor opaque; software cursors are alpha-blended correctly.
+# kiosk.sh additionally parks the pointer in a corner.
+make_blank_cursor() { # $1 = cursors dir
+  install -d "$1"
+  python3 - "$1/left_ptr" <<'PY' || warn "could not write the blank cursor"
+import os, struct, sys
+path = sys.argv[1]; W = H = 24; size = 24; TYPE_IMAGE = 0xfffd0002
+file_hdr = b"Xcur" + struct.pack("<III", 16, 0x10000, 1)
+toc      = struct.pack("<III", TYPE_IMAGE, size, 16 + 12)
+chunk    = struct.pack("<9I", 36, TYPE_IMAGE, size, 1, W, H, 0, 0, 0)
+chunk   += struct.pack("<%dI" % (W * H), *([0] * (W * H)))
+with open(path, "wb") as f:
+    f.write(file_hdr + toc + chunk)
+names = {"default", "pointer", "text", "arrow", "xterm", "crosshair", "hand1",
+         "hand2", "watch", "left_ptr_watch", "top_left_arrow", "progress", "wait",
+         "grab", "grabbing", "not-allowed", "context-menu"}
+try: names |= set(os.listdir("/usr/share/icons/Adwaita/cursors"))
+except OSError: pass
+names.discard("left_ptr")
+for name in sorted(names):
+    p = os.path.join(os.path.dirname(path), name)
+    if not os.path.lexists(p):
+        os.symlink("left_ptr", p)
+PY
+}
+put /usr/share/icons/cam-grinder-blank/index.theme <<'EOF'
+[Icon Theme]
+Name=cam-grinder-blank
+Comment=Fully transparent cursor for the Cam Grinder kiosk
+EOF
+make_blank_cursor /usr/share/icons/cam-grinder-blank/cursors
+write_default_override() { # $1 = theme dir (.../icons/default)
+  install -d "$1"
+  # /usr/share/icons/default/index.theme may be an alternatives symlink: never write through it.
+  [ -L "$1/index.theme" ] && rm -f "$1/index.theme"
+  printf '[Icon Theme]\nName=default\nComment=Cam Grinder kiosk: no cursor\nInherits=cam-grinder-blank\n' > "$1/index.theme"
+  make_blank_cursor "$1/cursors"
+}
+write_default_override "${USER_HOME}/.local/share/icons/default"
+chown -R "${PI_USER}:${PI_USER}" "${USER_HOME}/.local" 2>/dev/null || true
+write_default_override /usr/share/icons/default
+for v in 3.0 4.0; do
+  printf '[Settings]\ngtk-cursor-theme-name=cam-grinder-blank\ngtk-cursor-theme-size=24\n' \
+    | put "${USER_HOME}/.config/gtk-$v/settings.ini"
+done
+
 touch "${USER_HOME}/.hushlogin"
 chown -R "${PI_USER}:${PI_USER}" "${USER_HOME}/.config" "${USER_HOME}/.cache" \
   "${PROFILE}" "${USER_HOME}/.hushlogin"

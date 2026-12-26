@@ -16,7 +16,12 @@ export const viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full antialiased">
+    // `kiosk` (production build = the Pi): no mouse cursor, no context menu.
+    // `next dev` keeps both for working with a mouse.
+    <html
+      lang="en"
+      className={`h-full antialiased${process.env.NODE_ENV === "production" ? " kiosk" : ""}`}
+    >
       <body className="min-h-full flex flex-col select-none">
         <FastTap />
         {children}
